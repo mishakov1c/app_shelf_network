@@ -1,0 +1,104 @@
+{
+  "schema": 1,
+  "repository": "mishakov1c/app_shelf_network",
+  "releases": [
+    {
+      "tag_name": "v1.1.2",
+      "body": "**Full Changelog**: https://github.com/mishakov1c/app_shelf_network/compare/v1.1.1...v1.1.2",
+      "draft": false,
+      "prerelease": true,
+      "assets": [
+        {
+          "name": "NetworkPlugin-1.1.2.asplugin",
+          "size": 425142,
+          "digest": "sha256:3e70a05bd3ea254b1aa91ecbf85f02627393b888803833837eeea35fb4e86765",
+          "browser_download_url": "https://github.com/mishakov1c/app_shelf_network/releases/download/v1.1.2/NetworkPlugin-1.1.2.asplugin"
+        }
+      ]
+    },
+    {
+      "tag_name": "v1.1.1",
+      "body": "**Full Changelog**: https://github.com/mishakov1c/app_shelf_network/compare/v1.1.0...v1.1.1",
+      "draft": false,
+      "prerelease": true,
+      "assets": [
+        {
+          "name": "NetworkPlugin-1.1.1.asplugin",
+          "size": 424868,
+          "digest": "sha256:cecefdfedb22b72d2f96f57daf8334668f28b31d0aa6bb453699c320f418e107",
+          "browser_download_url": "https://github.com/mishakov1c/app_shelf_network/releases/download/v1.1.1/NetworkPlugin-1.1.1.asplugin"
+        }
+      ]
+    },
+    {
+      "tag_name": "v1.1.0",
+      "body": "## What's Changed\n* NetworkPlugin 1.1.0: optional VPN integration for review by @mishakov1c in https://github.com/mishakov1c/app_shelf_network/pull/4\n\n## New Contributors\n* @mishakov1c made their first contribution in https://github.com/mishakov1c/app_shelf_network/pull/4\n\n**Full Changelog**: https://github.com/mishakov1c/app_shelf_network/compare/v1.0.3...v1.1.0",
+      "draft": false,
+      "prerelease": true,
+      "assets": [
+        {
+          "name": "NetworkPlugin-1.1.0.asplugin",
+          "size": 423941,
+          "digest": "sha256:ccba3ca2ba8133b531ba21c4d891fb2b3a69dbabbc41a12083ff329b203b98a0",
+          "browser_download_url": "https://github.com/mishakov1c/app_shelf_network/releases/download/v1.1.0/NetworkPlugin-1.1.0.asplugin"
+        }
+      ]
+    },
+    {
+      "tag_name": "v1.0.3",
+      "body": "**Full Changelog**: https://github.com/mishakov1c/app_shelf_network/compare/v1.0.2...v1.0.3",
+      "draft": false,
+      "prerelease": false,
+      "assets": [
+        {
+          "name": "NetworkPlugin-1.0.3.asplugin",
+          "size": 397914,
+          "digest": "sha256:4a0b1cad62dac140a467f3b3b50ed8b52787b2300dad2dcf840ac3cff5d7daed",
+          "browser_download_url": "https://github.com/mishakov1c/app_shelf_network/releases/download/v1.0.3/NetworkPlugin-1.0.3.asplugin"
+        }
+      ]
+    },
+    {
+      "tag_name": "v1.0.2",
+      "body": "**Full Changelog**: https://github.com/mishakov1c/app_shelf_network/compare/v1.0.1...v1.0.2",
+      "draft": false,
+      "prerelease": true,
+      "assets": [
+        {
+          "name": "NetworkPlugin-1.0.2.asplugin",
+          "size": 33109,
+          "digest": "sha256:7a8b3022a662c469e6586920cc03f4f481770c5a095ea4ffba8f18c0175778ef",
+          "browser_download_url": "https://github.com/mishakov1c/app_shelf_network/releases/download/v1.0.2/NetworkPlugin-1.0.2.asplugin"
+        }
+      ]
+    },
+    {
+      "tag_name": "v1.0.1",
+      "body": "**Full Changelog**: https://github.com/mishakov1c/app_shelf_network/compare/v1.0.0...v1.0.1",
+      "draft": false,
+      "prerelease": true,
+      "assets": [
+        {
+          "name": "NetworkPlugin-1.0.1.asplugin",
+          "size": 28005,
+          "digest": "sha256:2a820dcf26af72a0e54d06961a534dd8387609e2b6d9ce793ff4df9db53ec016",
+          "browser_download_url": "https://github.com/mishakov1c/app_shelf_network/releases/download/v1.0.1/NetworkPlugin-1.0.1.asplugin"
+        }
+      ]
+    },
+    {
+      "tag_name": "v1.0.0",
+      "body": "**Full Changelog**: https://github.com/mishakov1c/app_shelf_network/commits/v1.0.0",
+      "draft": false,
+      "prerelease": true,
+      "assets": [
+        {
+          "name": "NetworkPlugin-1.0.0.asplugin",
+          "size": 27953,
+          "digest": "sha256:4b9342834ef47fbce7933adcc8ce9bc0fcba539c03c9118261718f1564248d29",
+          "browser_download_url": "https://github.com/mishakov1c/app_shelf_network/releases/download/v1.0.0/NetworkPlugin-1.0.0.asplugin"
+        }
+      ]
+    }
+  ]
+}
