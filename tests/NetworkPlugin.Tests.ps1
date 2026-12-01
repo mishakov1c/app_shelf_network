@@ -83,6 +83,25 @@ try {
         }
     }
     Write-Host ("PASS: {0} typed network target validations; no real network checks." -f $targetCases.Count)
+    $label = $targetType.GetMethod('Label',[Reflection.BindingFlags]'Static,NonPublic')
+    $compact = $targetType.GetMethod('CompactResult',[Reflection.BindingFlags]'Static,NonPublic')
+    $displayCases = @(
+        @{Mode='https'; Target='https://youtube.com/'; Title='youtube.com'; Result='HTTPS https://youtube.com/: 572 мс'; Expected='572 мс'}
+        @{Mode='https'; Target='https://example.com:8443/path?q=1'; Title='example.com:8443/path?q=1'; Result='HTTPS https://example.com:8443/path?q=1: нет ответа'; Expected='нет ответа'}
+        @{Mode='icmp'; Target='ya.ru'; Title='ya.ru'; Result='ICMP ya.ru: нет ответа (ICMP может блокироваться)'; Expected='нет ответа (ICMP может блокироваться)'}
+        @{Mode='tcp'; Target='localhost:443'; Title='localhost:443'; Result='TCP localhost:443: 3 мс'; Expected='3 мс'}
+        @{Mode='default'; Target=''; Title='1.1.1.1'; Result='1.1.1.1: ICMP 5 мс · TCP 443 7 мс (HTTPS сбой)'; Expected='ICMP 5 мс · TCP 443 7 мс (HTTPS сбой)'}
+        @{Mode='https'; Target='https://youtube.com/'; Title='youtube.com'; Result='Проверяем…'; Expected='Проверяем…'}
+    )
+    foreach ($case in $displayCases) {
+        $argsForTarget = [object[]]@([string]$case.Mode,[string]$case.Target,[int]1,$null,$null)
+        if (-not $parse.Invoke($null,$argsForTarget)) { throw 'Invalid compact display fixture' }
+        if ($label.Invoke($null,[object[]]@($argsForTarget[3],[int]1)) -cne $case.Title) { throw 'Compact target title mismatch' }
+        if ($compact.Invoke($null,[object[]]@($argsForTarget[3],[string]$case.Result)) -cne $case.Expected) { throw 'Compact result or warning mismatch' }
+    }
+    $route = $targetType.GetMethod('CompactRoute',[Reflection.BindingFlags]'Static,NonPublic')
+    if ($route.Invoke($null,[object[]]@('Маршрут: неизвестен')) -cne 'неизвестен') { throw 'Route warning lost' }
+    Write-Host 'PASS: compact addresses/results, dual-probe distinctions and warning preservation'
     
     
     $type = $assembly.GetType('AppShelf.Network.NetworkSettings',$true)

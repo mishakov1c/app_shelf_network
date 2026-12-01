@@ -12,15 +12,15 @@ using System.Reflection;
 using AppShelf;
 
 [assembly: AssemblyTitle("NetworkPlugin")]
-[assembly: AssemblyVersion("1.1.1.0")]
-[assembly: AssemblyFileVersion("1.1.1.0")]
+[assembly: AssemblyVersion("1.1.2.0")]
+[assembly: AssemblyFileVersion("1.1.2.0")]
 
 namespace AppShelf.Network
 {
     internal static partial class NetworkPlugin
     {
         private const string Id = "appshelf.network";
-        private const string Version = "1.1.1";
+        private const string Version = "1.1.2";
         private static Dispatcher dispatcher;
         private static Window reportWindow, settingsWindow;
         private static TextBox reportBox;
@@ -197,10 +197,11 @@ namespace AppShelf.Network
 
         private static PluginWidget[] Snapshot()
         {
+            NetworkChecks.Target first = NetworkChecks.Resolve(settings,1), second = NetworkChecks.Resolve(settings,2);
             List<PluginWidget> widgets = new List<PluginWidget> {
-                Indicator("network1", NetworkChecks.Label(NetworkChecks.Resolve(settings,1),1), firstResult),
-                Indicator("network2", NetworkChecks.Label(NetworkChecks.Resolve(settings,2),2), secondResult),
-                Indicator("route", "Сеть", routeResult)
+                Indicator("network1", NetworkChecks.Label(first,1), NetworkChecks.CompactResult(first,firstResult)),
+                Indicator("network2", NetworkChecks.Label(second,2), NetworkChecks.CompactResult(second,secondResult)),
+                Indicator("route", "Маршрут", NetworkChecks.CompactRoute(routeResult))
             };
             if (settings.VpnEnabled && settings.ShowVpnIndicator) widgets.Add(Indicator("tun", "VPN / TUN", vpnResult));
             return widgets.ToArray();

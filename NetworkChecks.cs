@@ -171,7 +171,47 @@ namespace AppShelf.Network
 
         internal static string Label(Target target, int index)
         {
-            return target.Mode == "default" ? DefaultHost(index) : target.Value ?? ("Проверка " + index);
+            if (target.Mode == "default") return DefaultHost(index);
+            if (target.Mode == "https" && String.IsNullOrEmpty(target.Error))
+            {
+                Uri uri;
+                if (Uri.TryCreate(target.Value, UriKind.Absolute, out uri))
+                {
+                    // Retain non-default port/path/query so distinct endpoint checks
+                    // remain distinguishable; only the redundant scheme/root is omitted.
+                    string address = uri.Authority;
+                    if (uri.AbsolutePath != "/" || uri.Query.Length != 0)
+                        address += uri.PathAndQuery;
+                    return address;
+                }
+            }
+            return target.Value ?? ("Проверка " + index);
+        }
+
+        internal static string CompactResult(Target target, string result)
+        {
+            if (target == null || !String.IsNullOrEmpty(target.Error) || result == null)
+                return result;
+            string prefix;
+            switch (target.Mode)
+            {
+                case "default": prefix = target.Host + ": "; break;
+                case "icmp": prefix = "ICMP " + target.Host + ": "; break;
+                case "https": prefix = "HTTPS " + target.Value + ": "; break;
+                case "tcp": prefix = "TCP " + target.Value + ": "; break;
+                default: return result;
+            }
+            // ProbeAsync also supplies the diagnostic report. Compact only its
+            // known display prefix, leaving latency, failures and dual-probe labels.
+            return result.StartsWith(prefix, StringComparison.Ordinal) && result.Length > prefix.Length
+                ? result.Substring(prefix.Length) : result;
+        }
+
+        internal static string CompactRoute(string result)
+        {
+            const string prefix = "Маршрут: ";
+            return result != null && result.StartsWith(prefix, StringComparison.Ordinal) && result.Length > prefix.Length
+                ? result.Substring(prefix.Length) : result;
         }
 
         internal static async Task<string> ProbeAsync(Target target, int index)
