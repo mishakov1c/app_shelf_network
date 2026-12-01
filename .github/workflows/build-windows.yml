@@ -103,6 +103,9 @@ jobs:
     runs-on: windows-latest
     permissions:
       contents: write
+    concurrency:
+      group: network-release-publication
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v7
@@ -130,3 +133,5 @@ jobs:
             gh release create "v$version" "$asset" --latest --target "$env:GITHUB_SHA" --title "NetworkPlugin $version" --generate-notes
           }
           if ($LASTEXITCODE -ne 0) { throw 'NetworkPlugin publication failed.' }
+          python scripts/publish_update_feed.py --expected-tag "v$version"
+          if ($LASTEXITCODE -ne 0) { throw 'Public update manifest publication failed.' }
