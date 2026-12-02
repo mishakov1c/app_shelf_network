@@ -3,6 +3,20 @@
   "repository": "mishakov1c/app_shelf_network",
   "releases": [
     {
+      "tag_name": "v1.2.1",
+      "body": "**Full Changelog**: https://github.com/mishakov1c/app_shelf_network/compare/v1.2.0...v1.2.1",
+      "draft": false,
+      "prerelease": true,
+      "assets": [
+        {
+          "name": "NetworkPlugin-1.2.1.asplugin",
+          "size": 428627,
+          "digest": "sha256:2900f8e27a96bb1f5a5922422e5e0457cac8c8a602729390c072203d86afacca",
+          "browser_download_url": "https://github.com/mishakov1c/app_shelf_network/releases/download/v1.2.1/NetworkPlugin-1.2.1.asplugin"
+        }
+      ]
+    },
+    {
       "tag_name": "v1.2.0",
       "body": "**Full Changelog**: https://github.com/mishakov1c/app_shelf_network/compare/v1.1.2...v1.2.0",
       "draft": false,
