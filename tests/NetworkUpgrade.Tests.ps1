@@ -26,7 +26,7 @@ public static class NetworkUpgradeTests {
   const string id="appshelf.network";
   var store=new PluginPackageStore(Path.Combine(folder,"profile"));
   var old=store.Install(oldPackage,delegate{return true;});
-  Assert(old.Id==id&&(old.Version=="1.0.3"||old.Version=="1.1.0"||old.Version=="1.1.1"),"Unexpected baseline");
+  Assert(old.Id==id&&(old.Version=="1.0.3"||old.Version=="1.1.0"||old.Version=="1.1.1"||old.Version=="1.1.2"),"Unexpected baseline");
   Assert(old.Update!=null&&old.Update.Repository=="mishakov1c/app_shelf_network","Old update source");
   string data=store.GetDataDirectory(id);Directory.CreateDirectory(data);
   string file=Path.Combine(data,"network-settings.json");
@@ -89,7 +89,7 @@ public static class NetworkUpgradeTests {
    }
    Assert(File.ReadAllText(Path.Combine(previousData,"network-settings.json"))==selected,"Old version rewrote new settings");
   }
-  Console.WriteLine("PASS: actual baseline -> 1.2.0 update, declined/bad-hash rejection, old process stop, unchanged data/source, VPN-off regression, fourth indicator, backup/restore and archived 1.0.3 rollback.");
+  Console.WriteLine("PASS: actual baseline -> 1.2.0 update, declined/bad-hash rejection, old process stop, unchanged data/source, VPN-off regression, fourth indicator, backup/restore and archived baseline rollback.");
  }
 }
 '@
