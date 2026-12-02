@@ -12,15 +12,15 @@ using System.Reflection;
 using AppShelf;
 
 [assembly: AssemblyTitle("NetworkPlugin")]
-[assembly: AssemblyVersion("1.2.0.0")]
-[assembly: AssemblyFileVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.2.1.0")]
+[assembly: AssemblyFileVersion("1.2.1.0")]
 
 namespace AppShelf.Network
 {
     internal static partial class NetworkPlugin
     {
         private const string Id = "appshelf.network";
-        private const string Version = "1.2.0";
+        private const string Version = "1.2.1";
         private static Dispatcher dispatcher;
         private static Window reportWindow, settingsWindow;
         private static TextBox reportBox;
@@ -35,7 +35,9 @@ namespace AppShelf.Network
         private static CancellationTokenSource exitCancellation;
         private static ExitLocation exitLocation;
         private static bool exitFailed, exitRu = true;
-        private static DateTime exitLastSuccess;
+        private static DateTime exitLastSuccess, exitLastAttempt;
+        private static int exitFailureCount;
+        private static string exitError;
 
         [STAThread]
         private static int Main()
@@ -196,45 +198,83 @@ namespace AppShelf.Network
         private static void UpdateExitMonitor()
         {
             if (exitMonitor == null) return;
+            exitMonitor.Stop();
             if (exitCancellation != null) exitCancellation.Cancel();
             exitLocation = null; exitFailed = false; exitLastSuccess = DateTime.MinValue;
-            if (!settings.ShowExitCountry) { exitMonitor.Stop(); return; }
-            exitMonitor.Start(); RefreshExitLocation();
+            exitLastAttempt = DateTime.MinValue; exitFailureCount = 0; exitError = null;
+            if (settings.ShowExitCountry) RefreshExitLocation();
+        }
+
+        private static string DescribeExitError(Exception error, bool cancelled)
+        {
+            if (cancelled) return ExitText("Тайм-аут запроса", "Request timeout");
+            WebException web = error as WebException;
+            if (web != null)
+            {
+                using (WebResponse response = web.Response)
+                {
+                    HttpWebResponse http = response as HttpWebResponse;
+                    if (http != null) return "HTTP " + (int)http.StatusCode;
+                }
+                return ExitText("Ошибка сети: ", "Network error: ") + web.Status;
+            }
+            if (error is InvalidDataException || error is ArgumentException)
+                return ExitText("Некорректный ответ сервиса", "Invalid provider response");
+            if (error is IOException) return ExitText("Ошибка чтения ответа", "Response read error");
+            return ExitText("Ошибка запроса", "Request failed");
         }
 
         private static async void RefreshExitLocation()
         {
             if (exitMonitor == null || !settings.ShowExitCountry || exitCancellation != null) return;
+            exitMonitor.Stop();
             int version = generation;
             CancellationTokenSource request = new CancellationTokenSource();
             exitCancellation = request;
+            exitLastAttempt = DateTime.Now;
             request.CancelAfter(TimeSpan.FromSeconds(8));
             try
             {
                 ExitLocation value = await ExitLocation.QueryAsync(request.Token);
-                if (version == generation && settings.ShowExitCountry && !request.IsCancellationRequested)
+                if (version == generation && settings.ShowExitCountry)
                 {
+                    request.Token.ThrowIfCancellationRequested();
                     exitLocation = value; exitFailed = false; exitLastSuccess = DateTime.Now;
+                    exitFailureCount = 0; exitError = null;
                 }
             }
-            catch (Exception)
+            catch (Exception error)
             {
-                if (version == generation && settings.ShowExitCountry) exitFailed = true;
+                if (version == generation && settings.ShowExitCountry)
+                {
+                    exitFailed = true;
+                    exitFailureCount = Math.Min(4, exitFailureCount + 1);
+                    exitError = DescribeExitError(error, request.IsCancellationRequested);
+                }
             }
             finally
             {
-                if (version == generation && settings.ShowExitCountry && request.IsCancellationRequested) exitFailed = true;
                 exitCancellation = null; request.Dispose();
-                if (version != generation && exitMonitor != null && settings.ShowExitCountry) RefreshExitLocation();
+                if (exitMonitor != null && settings.ShowExitCountry)
+                {
+                    if (version != generation) RefreshExitLocation();
+                    else
+                    {
+                        // Three quick retries per failure streak, then normal polling.
+                        exitMonitor.Interval = TimeSpan.FromSeconds(exitFailed && exitFailureCount <= 3 ? 15 : 60);
+                        exitMonitor.Start();
+                    }
+                }
             }
         }
 
         private static string ExitIndicator()
         {
-            if (exitFailed) return ExitText("Нет данных", "Unavailable");
-            if (exitLocation == null) return ExitText("Проверяем…", "Checking…");
-            if (DateTime.Now - exitLastSuccess > TimeSpan.FromSeconds(75)) return ExitText("Устарело", "Stale");
-            return exitLocation.CountryName(exitRu);
+            if (exitLocation == null) return exitFailed ? ExitText("Нет данных", "Unavailable") : ExitText("Проверяем…", "Checking…");
+            string country = exitLocation.CountryName(exitRu);
+            if (exitFailed || DateTime.Now - exitLastSuccess > TimeSpan.FromSeconds(75))
+                return country + ExitText(" · не подтверждена", " · unconfirmed");
+            return country;
         }
 
         private static string ExitReport()
@@ -242,6 +282,8 @@ namespace AppShelf.Network
             if (!settings.ShowExitCountry) return "";
             StringBuilder result = new StringBuilder(ExitText("Страна выхода (измеренный маршрут)", "Exit country (measured route)"));
             result.AppendLine().AppendLine(ExitIndicator());
+            if (exitLastAttempt != DateTime.MinValue) result.AppendLine(ExitText("Последняя попытка: ", "Last attempt: ") + exitLastAttempt.ToString("g"));
+            if (exitFailed) result.AppendLine(ExitText("Причина: ", "Reason: ") + exitError);
             if (exitLocation != null)
             {
                 result.AppendLine(ExitText("Последний успешный IP: ", "Last successful IP: ") + exitLocation.Address);

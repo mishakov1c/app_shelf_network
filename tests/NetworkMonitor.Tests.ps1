@@ -22,6 +22,9 @@ try {
     $program = $program.Replace($anchor, 'form.Show();')
     $program = $program.Replace('VpnModule.ReadStatus(captured)', 'NetworkMonitorTests.VpnStatus(captured)')
     $program = $program.Replace('new VpnSettingsPanel(settings)', 'new VpnSettingsPanel(settings, new DiscoveryFixture())')
+    $anchor = 'await ExitLocation.QueryAsync(request.Token)'
+    if ($program.Split(@($anchor), [StringSplitOptions]::None).Length -ne 2) { throw 'Exit query isolation boundary missing.' }
+    $program = $program.Replace($anchor, 'await NetworkMonitorTests.ExitQuery(request.Token)')
     $harness = @'
 using System;
 using System.Collections.Generic;
@@ -70,6 +73,14 @@ namespace AppShelf.Network
         private static readonly List<TaskCompletionSource<string>> First = new List<TaskCompletionSource<string>>();
         private static readonly List<TaskCompletionSource<string>> Second = new List<TaskCompletionSource<string>>();
         private static readonly List<string> Targets = new List<string>();
+        private static readonly List<TaskCompletionSource<ExitLocation>> ExitCalls = new List<TaskCompletionSource<ExitLocation>>();
+        internal static Task<ExitLocation> ExitQuery(CancellationToken token)
+        {
+            var task = new TaskCompletionSource<ExitLocation>();
+            ExitCalls.Add(task);
+            token.Register(delegate { task.TrySetCanceled(); });
+            return task.Task;
+        }
         private static string tunState = "TUN отсутствует";
         private static int vpnReads;
         private static ManualResetEvent vpnGate;
@@ -158,17 +169,44 @@ namespace AppShelf.Network
                 Assert(!timer.IsEnabled && First.Count == 3 && FirstResult() == "Выключено", "Disabled monitor published or restarted");
                 Console.WriteLine("PASS: overlapping requests, stale results, replacement targets and disabled monitoring");
                 Assert(!next.ShowExitCountry && ((PluginWidget[])Call("Snapshot")).Length==3,"Country on by default");
+                var exitTimer = new DispatcherTimer();
+                Set("exitMonitor",exitTimer);
+                Call("UpdateExitMonitor");
+                Assert(!exitTimer.IsEnabled && ExitCalls.Count==0,"Disabled country sent requests");
                 next.ShowExitCountry=true;
-                Set("exitLocation",ExitLocation.Parse("ip=203.0.113.8\nloc=NL\n"));Set("exitLastSuccess",DateTime.Now);
+                Call("UpdateExitMonitor"); Call("RefreshExitLocation");
+                Assert(ExitCalls.Count==1 && !exitTimer.IsEnabled,"Country overlapping requests");
+                ExitCalls[0].SetException(new System.Net.WebException("fixture", System.Net.WebExceptionStatus.Timeout));
+                WaitFor(delegate { return Get("exitCancellation")==null; }, "Initial failure not finished");
+                Assert(((PluginWidget[])Call("Snapshot"))[3].Elements[0].Label=="Нет данных" && exitTimer.Interval.TotalSeconds==15,"Initial failure / retry incorrect");
+                Call("RefreshExitLocation");
+                ExitCalls[1].SetResult(ExitLocation.Parse("ip=203.0.113.8\nloc=NL\n"));
+                WaitFor(delegate { return Get("exitCancellation")==null; }, "Country success not finished");
                 var countryWidgets=(PluginWidget[])Call("Snapshot");
-                Assert(countryWidgets.Length==4 && countryWidgets[3].Id=="exit-country","Country indicator absent");
-                Set("exitFailed",true);
-                Assert(((PluginWidget[])Call("Snapshot"))[3].Elements[0].Label=="Нет данных","Stale country shown after failure");
-                Set("exitFailed",false);Set("exitLastSuccess",DateTime.Now.AddMinutes(-2));
-                Assert(((PluginWidget[])Call("Snapshot"))[3].Elements[0].Label=="Устарело","Expired country shown as current");
-                next.ShowExitCountry=false;
-                Assert(((PluginWidget[])Call("Snapshot")).Length==3,"Country indicator not hidden");
-                Set("exitLocation",null);
+                Assert(countryWidgets.Length==4 && countryWidgets[3].Id=="exit-country" && countryWidgets[3].Elements[0].Label.Contains("NL") && exitTimer.Interval.TotalSeconds==60,"Country indicator absent");
+                for(int failure=1;failure<=4;failure++)
+                {
+                    Call("RefreshExitLocation");
+                    ExitCalls[ExitCalls.Count-1].SetException(new System.IO.InvalidDataException("fixture"));
+                    WaitFor(delegate { return Get("exitCancellation")==null; }, "Retry not finished");
+                    string result=((PluginWidget[])Call("Snapshot"))[3].Elements[0].Label;
+                    Assert(result.Contains("NL") && result.Contains("не подтверждена"),"Unconfirmed country missing");
+                    Assert(exitTimer.Interval.TotalSeconds==(failure<=3?15:60),"Retry backoff wrong");
+                }
+                Assert(((string)Call("ExitReport")).Contains("Некорректный ответ сервиса"),"Diagnostic cause absent");
+                Call("RefreshExitLocation");
+                ExitCalls[ExitCalls.Count-1].SetResult(ExitLocation.Parse("ip=203.0.113.9\nloc=DE\n"));
+                WaitFor(delegate { return Get("exitCancellation")==null; }, "Country recovery not finished");
+                Assert(((PluginWidget[])Call("Snapshot"))[3].Elements[0].Label.Contains("DE") && !(bool)Get("exitFailed") && (int)Get("exitFailureCount")==0,"Changed country not confirmed");
+                Set("exitLastSuccess",DateTime.Now.AddMinutes(-2));
+                Assert(((PluginWidget[])Call("Snapshot"))[3].Elements[0].Label.Contains("не подтверждена"),"Expired country shown as current");
+                Call("RefreshExitLocation");
+                int count=ExitCalls.Count;
+                next.ShowExitCountry=false; Set("generation",3); Call("UpdateExitMonitor");
+                WaitFor(delegate { return Get("exitCancellation")==null; }, "Disable failed to cancel country request");
+                Assert(((PluginWidget[])Call("Snapshot")).Length==3 && !exitTimer.IsEnabled && ExitCalls.Count==count && Get("exitLocation")==null,"Country disable retained data or restarted");
+                Set("exitMonitor",null);
+                Console.WriteLine("PASS: exit country opt-in, failure/recovery, stale marker, bounded retries, diagnostics and disable cancellation");
 
                 try
                 {

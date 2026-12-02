@@ -138,3 +138,7 @@ Manifest and executable versions must agree. **Version 1.1.0 was published as Pr
 ## Experimental exit country (1.2.0 Preview)
 
 Opt in under network settings and add the Exit country indicator in AppShelf. The plugin sends a bounded HTTPS request to `https://www.cloudflare.com/cdn-cgi/trace` every 60 seconds while enabled, using the current system HTTPS route. Cloudflare sees the public IP; no account, subscription, credentials or provider token is required. The diagnostic endpoint gives country and public IP, not city. Failed or expired measurements are marked explicitly; the report retains the last successful IP/time only in memory. This is not a VPN server identity or guarantee of routing to other sites. Disabled by default; no requests while off. Real VPN routing and provider limits require desktop preview acceptance.
+
+### 1.2.1 Preview
+
+After a failed lookup, retain the last country with an explicit unconfirmed marker; without a successful result show Unavailable. Retry after 15 seconds up to three times per failure streak, then resume the 60-second cadence. The diagnostic report includes the last attempt and a bounded error category or HTTP status, without response bodies or credentials. No additional providers or network checks. Disable clears cached data and cancels the request.
