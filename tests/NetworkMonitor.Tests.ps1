@@ -157,6 +157,18 @@ namespace AppShelf.Network
                 WaitFor(delegate { return !(bool)Get("pending"); }, "Disabled probes did not finish");
                 Assert(!timer.IsEnabled && First.Count == 3 && FirstResult() == "Выключено", "Disabled monitor published or restarted");
                 Console.WriteLine("PASS: overlapping requests, stale results, replacement targets and disabled monitoring");
+                Assert(!next.ShowExitCountry && ((PluginWidget[])Call("Snapshot")).Length==3,"Country on by default");
+                next.ShowExitCountry=true;
+                Set("exitLocation",ExitLocation.Parse("ip=203.0.113.8\nloc=NL\n"));Set("exitLastSuccess",DateTime.Now);
+                var countryWidgets=(PluginWidget[])Call("Snapshot");
+                Assert(countryWidgets.Length==4 && countryWidgets[3].Id=="exit-country","Country indicator absent");
+                Set("exitFailed",true);
+                Assert(((PluginWidget[])Call("Snapshot"))[3].Elements[0].Label=="Нет данных","Stale country shown after failure");
+                Set("exitFailed",false);Set("exitLastSuccess",DateTime.Now.AddMinutes(-2));
+                Assert(((PluginWidget[])Call("Snapshot"))[3].Elements[0].Label=="Устарело","Expired country shown as current");
+                next.ShowExitCountry=false;
+                Assert(((PluginWidget[])Call("Snapshot")).Length==3,"Country indicator not hidden");
+                Set("exitLocation",null);
 
                 try
                 {

@@ -19,6 +19,7 @@ namespace AppShelf.Network
     internal sealed class NetworkSettings
     {
         [DataMember(Name = "showNetwork")] public bool ShowNetwork = true;
+        [DataMember(Name = "showExitCountry", EmitDefaultValue = false)] public bool ShowExitCountry;
         [DataMember(Name = "networkCheck1Mode", EmitDefaultValue = false)] public string NetworkCheck1Mode;
         [DataMember(Name = "networkCheck1Target", EmitDefaultValue = false)] public string NetworkCheck1Target;
         [DataMember(Name = "networkCheck2Mode", EmitDefaultValue = false)] public string NetworkCheck2Mode;
@@ -575,6 +576,78 @@ namespace AppShelf.Network
                 ActiveInterfacesSummary() + Environment.NewLine + ProxyReport() + Environment.NewLine +
                 DnsServersReport() + Environment.NewLine +
                 "WinHTTP, PAC и браузерные расширения могут использовать другие настройки прокси.";
+        }
+    }
+    // Read-only experimental lookup. No credentials, redirects, user data or
+    // provider tokens are sent, apart from normal HTTPS connection metadata.
+    internal sealed class ExitLocation
+    {
+        internal readonly string Address, Country;
+        private ExitLocation(string address, string country) { Address=address; Country=country; }
+        internal static ExitLocation Parse(string body)
+        {
+            if (body == null || body.Length > 8192) throw new InvalidDataException("Invalid trace response.");
+            string ip=null, country=null;
+            foreach (string raw in body.Split('\n'))
+            {
+                string line=raw.TrimEnd('\r');
+                if (line.StartsWith("ip=",StringComparison.Ordinal))
+                {
+                    if (ip != null) throw new InvalidDataException("Duplicate IP.");
+                    ip=line.Substring(3);
+                }
+                else if (line.StartsWith("loc=",StringComparison.Ordinal))
+                {
+                    if (country != null) throw new InvalidDataException("Duplicate location.");
+                    country=line.Substring(4);
+                }
+            }
+            IPAddress parsed;
+            if (ip == null || !IPAddress.TryParse(ip,out parsed) || IPAddress.IsLoopback(parsed) ||
+                country == null || country.Length != 2 || country[0] < 'A' || country[0] > 'Z' ||
+                country[1] < 'A' || country[1] > 'Z' || country=="XX" || country=="T1")
+                throw new InvalidDataException("Missing IP or country.");
+            // Require a recognized ISO region, rather than displaying provider
+            // error messages or the data-center code as a country.
+            new System.Globalization.RegionInfo(country);
+            return new ExitLocation(parsed.ToString(),country);
+        }
+        internal string CountryName(bool ru)
+        {
+            var region=new System.Globalization.RegionInfo(Country);
+            if (!ru) return region.EnglishName;
+            // RegionInfo.DisplayName follows the OS UI language, not the host;
+            // show the ISO code if the Windows display name is not localized.
+            return Country + " · " + region.DisplayName;
+        }
+        internal static async Task<ExitLocation> QueryAsync(System.Threading.CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            HttpWebRequest request=(HttpWebRequest)WebRequest.Create("https://www.cloudflare.com/cdn-cgi/trace");
+            request.Method="GET"; request.AllowAutoRedirect=false; request.UseDefaultCredentials=false;
+            request.Credentials=null; request.KeepAlive=false;
+            request.CachePolicy=new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.NoCacheNoStore);
+            request.Timeout=8000; request.ReadWriteTimeout=8000;
+            using(token.Register(delegate { request.Abort(); }))
+            using(HttpWebResponse response=(HttpWebResponse)await request.GetResponseAsync().ConfigureAwait(false))
+            {
+                if(response.StatusCode!=HttpStatusCode.OK || response.ContentLength>8192)
+                    throw new InvalidDataException("Trace unavailable.");
+                using(Stream stream=response.GetResponseStream())
+                using(MemoryStream buffer=new MemoryStream())
+                {
+                    byte[] bytes=new byte[1024];
+                    while(true)
+                    {
+                        int count=await stream.ReadAsync(bytes,0,bytes.Length,token).ConfigureAwait(false);
+                        if(count==0)break;
+                        if(buffer.Length+count>8192)throw new InvalidDataException("Trace too large.");
+                        buffer.Write(bytes,0,count);
+                    }
+                    token.ThrowIfCancellationRequested();
+                    return Parse(Encoding.UTF8.GetString(buffer.ToArray()));
+                }
+            }
         }
     }
 }

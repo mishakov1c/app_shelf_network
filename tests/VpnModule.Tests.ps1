@@ -158,7 +158,15 @@ namespace AppShelf.Network {
    var loaded=NetworkSettings.Load(folder);
    Assert(!loaded.VpnEnabled&&!loaded.ShowVpnIndicator&&loaded.VpnAdapterIds==null&&loaded.VpnProcessPaths==null,"Old settings enabled VPN");
    Assert(File.ReadAllText(file)==legacy,"Loading legacy settings rewrote data");
-   settings=Settings();settings.Save(folder);loaded=NetworkSettings.Load(folder);
+   Assert(!loaded.ShowExitCountry,"Legacy enabled external request");
+   var location=ExitLocation.Parse("ip=203.0.113.8\nloc=NL\ncolo=AMS\n");
+   Assert(location.Address=="203.0.113.8" && location.Country=="NL" && location.CountryName(false)=="Netherlands","Trace parse confused country and POP");
+   Assert(ExitLocation.Parse("ip=2001:db8::1\nloc=DE\n").Country=="DE","IPv6 trace failed");
+   Reject(delegate{ExitLocation.Parse("ip=203.0.113.8\ncolo=AMS");},"Missing country accepted");
+   Reject(delegate{ExitLocation.Parse("ip=203.0.113.8\nloc=NL\nloc=DE");},"Duplicate country accepted");
+   Reject(delegate{ExitLocation.Parse("ip=203.0.113.8\nloc=XX");},"Unknown country accepted");
+   settings=Settings();settings.ShowExitCountry=true;settings.Save(folder);loaded=NetworkSettings.Load(folder);
+   Assert(loaded.ShowExitCountry,"Country setting lost on save");
    Assert(loaded.VpnEnabled&&loaded.ShowVpnIndicator&&loaded.VpnAdapterIds[0]==settings.VpnAdapterIds[0]&&loaded.VpnProcessPaths[0]==settings.VpnProcessPaths[0],"VPN settings roundtrip");
    string saved=File.ReadAllText(file);
     settings.VpnProcessPaths=new[]{FixturePath("selected","client.exe"),FixturePath("selected","client.exe").ToUpperInvariant()};

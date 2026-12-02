@@ -89,6 +89,20 @@ jobs:
           & ./.test-current/Build.ps1 -OutputDirectory $baseline
           powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File tests/NetworkUpgrade.Tests.ps1 -HostSourceDirectory "$env:GITHUB_WORKSPACE/.test-host" -BaselinePackage (Join-Path $baseline 'NetworkPlugin-1.1.1.asplugin')
           if ($LASTEXITCODE -ne 0) { throw 'Network 1.1.1 upgrade regression failed' }
+      - name: Check out released 1.1.2 preview for upgrade test
+        uses: actions/checkout@v5
+        with:
+          repository: mishakov1c/app_shelf_network
+          ref: 1b7268797ee87ef16bf3891ac9db628dd89cc859
+          path: .test-previous
+          persist-credentials: false
+      - name: Test upgrade from actual 1.1.2
+        shell: powershell
+        run: |
+          $baseline = Join-Path $env:RUNNER_TEMP ('NetworkPrevious-' + [guid]::NewGuid().ToString('N'))
+          & ./.test-previous/Build.ps1 -OutputDirectory $baseline
+          powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File tests/NetworkUpgrade.Tests.ps1 -HostSourceDirectory "$env:GITHUB_WORKSPACE/.test-host" -BaselinePackage (Join-Path $baseline 'NetworkPlugin-1.1.2.asplugin')
+          if ($LASTEXITCODE -ne 0) { throw 'Network 1.1.2 upgrade regression failed' }
       - uses: actions/upload-artifact@v6
         with:
           name: NetworkPlugin-${{ github.sha }}

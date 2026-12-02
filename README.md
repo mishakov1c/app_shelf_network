@@ -134,3 +134,7 @@ Ordinary commits build/test and upload CI artifacts only. The existing stable/pr
 an explicitly approved `main` commit with exact subject `release: NetworkPlugin X.Y.Z` publishes stable,
 or `release-preview: NetworkPlugin X.Y.Z` publishes a preview, after all checks pass.
 Manifest and executable versions must agree. **Version 1.1.0 was published as Preview; 1.1.1 adds search and is approved for Preview publication.** The reviewed integration passed push and PR Windows CI, including the actual 1.0.3 upgrade and recovery checks with test doubles. Real system-changing recovery operations have not been accepted; stable publication requires separate acceptance.
+
+## Experimental exit country (1.2.0 Preview)
+
+Opt in under network settings and add the Exit country indicator in AppShelf. The plugin sends a bounded HTTPS request to `https://www.cloudflare.com/cdn-cgi/trace` every 60 seconds while enabled, using the current system HTTPS route. Cloudflare sees the public IP; no account, subscription, credentials or provider token is required. The diagnostic endpoint gives country and public IP, not city. Failed or expired measurements are marked explicitly; the report retains the last successful IP/time only in memory. This is not a VPN server identity or guarantee of routing to other sites. Disabled by default; no requests while off. Real VPN routing and provider limits require desktop preview acceptance.

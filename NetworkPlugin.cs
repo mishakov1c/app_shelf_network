@@ -12,15 +12,15 @@ using System.Reflection;
 using AppShelf;
 
 [assembly: AssemblyTitle("NetworkPlugin")]
-[assembly: AssemblyVersion("1.1.2.0")]
-[assembly: AssemblyFileVersion("1.1.2.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyFileVersion("1.2.0.0")]
 
 namespace AppShelf.Network
 {
     internal static partial class NetworkPlugin
     {
         private const string Id = "appshelf.network";
-        private const string Version = "1.1.2";
+        private const string Version = "1.2.0";
         private static Dispatcher dispatcher;
         private static Window reportWindow, settingsWindow;
         private static TextBox reportBox;
@@ -31,6 +31,11 @@ namespace AppShelf.Network
         private static bool backgroundStarted, pending, reportPending;
         private static int generation, exitCode;
         private static string firstResult, secondResult, routeResult;
+        private static DispatcherTimer exitMonitor;
+        private static CancellationTokenSource exitCancellation;
+        private static ExitLocation exitLocation;
+        private static bool exitFailed, exitRu = true;
+        private static DateTime exitLastSuccess;
 
         [STAThread]
         private static int Main()
@@ -113,6 +118,7 @@ namespace AppShelf.Network
                     dataDirectory = Path.GetFullPath(request.DataDirectory);
                     Directory.CreateDirectory(dataDirectory);
                     settings = NetworkSettings.Load(dataDirectory);
+                    exitRu = String.IsNullOrEmpty(request.Locale) || request.Locale.StartsWith("ru", StringComparison.OrdinalIgnoreCase);
                     ResetResults();
                     reply.PluginId = Id; reply.PluginVersion = Version;
                     reply.Commands = new[] { new PluginCommand { Id = "open", Label = "Диагностика сети" } };
@@ -126,12 +132,16 @@ namespace AppShelf.Network
                     backgroundStarted = true;
                     monitor = new DispatcherTimer { Interval = TimeSpan.FromSeconds(8) };
                     monitor.Tick += delegate { RefreshMonitor(); };
-                    UpdateMonitor(); break;
+                    exitMonitor = new DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
+                    exitMonitor.Tick += delegate { RefreshExitLocation(); };
+                    UpdateMonitor(); UpdateExitMonitor(); break;
                 case "getWidgets": reply.Widgets = Snapshot(); break;
                 case "ping": break;
                 case "shutdown":
                     recoveryCancellation.Cancel();
                     generation++;
+                    if (exitMonitor != null) { exitMonitor.Stop(); exitMonitor = null; }
+                    if (exitCancellation != null) exitCancellation.Cancel();
                     if (monitor != null) { monitor.Stop(); monitor = null; }
                     break;
                 default: throw new InvalidOperationException();
@@ -181,6 +191,67 @@ namespace AppShelf.Network
             }
         }
 
+        private static string ExitText(string ru, string en) { return exitRu ? ru : en; }
+
+        private static void UpdateExitMonitor()
+        {
+            if (exitMonitor == null) return;
+            if (exitCancellation != null) exitCancellation.Cancel();
+            exitLocation = null; exitFailed = false; exitLastSuccess = DateTime.MinValue;
+            if (!settings.ShowExitCountry) { exitMonitor.Stop(); return; }
+            exitMonitor.Start(); RefreshExitLocation();
+        }
+
+        private static async void RefreshExitLocation()
+        {
+            if (exitMonitor == null || !settings.ShowExitCountry || exitCancellation != null) return;
+            int version = generation;
+            CancellationTokenSource request = new CancellationTokenSource();
+            exitCancellation = request;
+            request.CancelAfter(TimeSpan.FromSeconds(8));
+            try
+            {
+                ExitLocation value = await ExitLocation.QueryAsync(request.Token);
+                if (version == generation && settings.ShowExitCountry && !request.IsCancellationRequested)
+                {
+                    exitLocation = value; exitFailed = false; exitLastSuccess = DateTime.Now;
+                }
+            }
+            catch (Exception)
+            {
+                if (version == generation && settings.ShowExitCountry) exitFailed = true;
+            }
+            finally
+            {
+                if (version == generation && settings.ShowExitCountry && request.IsCancellationRequested) exitFailed = true;
+                exitCancellation = null; request.Dispose();
+                if (version != generation && exitMonitor != null && settings.ShowExitCountry) RefreshExitLocation();
+            }
+        }
+
+        private static string ExitIndicator()
+        {
+            if (exitFailed) return ExitText("Нет данных", "Unavailable");
+            if (exitLocation == null) return ExitText("Проверяем…", "Checking…");
+            if (DateTime.Now - exitLastSuccess > TimeSpan.FromSeconds(75)) return ExitText("Устарело", "Stale");
+            return exitLocation.CountryName(exitRu);
+        }
+
+        private static string ExitReport()
+        {
+            if (!settings.ShowExitCountry) return "";
+            StringBuilder result = new StringBuilder(ExitText("Страна выхода (измеренный маршрут)", "Exit country (measured route)"));
+            result.AppendLine().AppendLine(ExitIndicator());
+            if (exitLocation != null)
+            {
+                result.AppendLine(ExitText("Последний успешный IP: ", "Last successful IP: ") + exitLocation.Address);
+                result.AppendLine(ExitText("Последняя успешная проверка: ", "Last successful check: ") + exitLastSuccess.ToString("g"));
+            }
+            result.AppendLine(ExitText("Источник: Cloudflare /cdn-cgi/trace; город не предоставляется.", "Source: Cloudflare /cdn-cgi/trace; city is not provided."));
+            result.Append(ExitText("Маршрут к другим сайтам может отличаться. Это не выбранный сервер VPN.", "Other sites may use a different route. This is not the selected VPN server."));
+            return result.ToString();
+        }
+
         private static string Bound(string value, int limit)
         {
             if (String.IsNullOrWhiteSpace(value)) return "Нет данных";
@@ -204,6 +275,7 @@ namespace AppShelf.Network
                 Indicator("route", "Маршрут", NetworkChecks.CompactRoute(routeResult))
             };
             if (settings.VpnEnabled && settings.ShowVpnIndicator) widgets.Add(Indicator("tun", "VPN / TUN", vpnResult));
+            if (settings.ShowExitCountry) widgets.Add(Indicator("exit-country", ExitText("Страна выхода", "Exit country"), ExitIndicator()));
             return widgets.ToArray();
         }
 
@@ -270,7 +342,8 @@ namespace AppShelf.Network
                         Environment.NewLine + a.Result + Environment.NewLine + b.Result;
                 }
                 if (version == generation && target == reportBox)
-                    target.Text = report + Environment.NewLine + Environment.NewLine + local;
+                    target.Text = report + Environment.NewLine + Environment.NewLine + local +
+                        (settings.ShowExitCountry ? Environment.NewLine + Environment.NewLine + ExitReport() : "");
             }
             catch (Exception ex)
             { if (target == reportBox && version == generation) target.Text = "Ошибка диагностики: " + ex.Message; }
@@ -339,6 +412,9 @@ namespace AppShelf.Network
             root.Children.Add(scroll);
             CheckBox enabled = new CheckBox { Content = "Фоновые сетевые проверки", IsChecked = settings.ShowNetwork, Tag = "enabled" };
             layout.Children.Add(enabled);
+            CheckBox country = new CheckBox { Content = new TextBlock { Text = ExitText("Показывать страну выхода (эксперимент)", "Show exit country (experimental)"), TextWrapping = TextWrapping.Wrap }, IsChecked = settings.ShowExitCountry, Tag = "exitCountry", Margin = new Thickness(0, 12, 0, 4) };
+            layout.Children.Add(country);
+            layout.Children.Add(PluginTheme.Label(ExitText("Запрос к Cloudflare раз в минуту передаёт ваш внешний IP. Страна определяется для этого запроса, а не для всех сайтов.", "A request to Cloudflare once a minute exposes your public IP. The country applies to this request, not all sites."), 12, true));
             ComboBox one,two; TextBox first,second;
             AddTarget(layout,1,settings.NetworkCheck1Mode,settings.NetworkCheck1Target,out one,out first);
             AddTarget(layout,2,settings.NetworkCheck2Mode,settings.NetworkCheck2Target,out two,out second);
@@ -348,13 +424,13 @@ namespace AppShelf.Network
             {
                 try
                 {
-                    NetworkSettings next = new NetworkSettings { ShowNetwork = enabled.IsChecked == true,
+                    NetworkSettings next = new NetworkSettings { ShowNetwork = enabled.IsChecked == true, ShowExitCountry = country.IsChecked == true,
                         NetworkCheck1Mode = Mode(one), NetworkCheck2Mode = Mode(two) };
                     next.NetworkCheck1Target = next.NetworkCheck1Mode == null ? null : first.Text.Trim();
                     next.NetworkCheck2Target = next.NetworkCheck2Mode == null ? null : second.Text.Trim();
                     vpn.Apply(next);
                     next.Save(dataDirectory);
-                    settings = next; generation++; ResetResults(); UpdateMonitor();
+                    settings = next; generation++; ResetResults(); UpdateMonitor(); UpdateExitMonitor();
                     if (reportBox != null) reportBox.Text = "Настройки изменились. Повторите проверку.";
                     UpdateRecoveryControls();
                     form.Close();
