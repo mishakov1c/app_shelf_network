@@ -215,6 +215,28 @@ namespace AppShelf.Network
                     TextBox box = (TextBox)Get("reportBox");
                     Assert(report != null && box != null && box.IsReadOnly && box.TextWrapping == TextWrapping.NoWrap &&
                         box.VerticalScrollBarVisibility == ScrollBarVisibility.Auto && box.HorizontalScrollBarVisibility == ScrollBarVisibility.Auto, "Report missing read-only two-axis scrolling");
+                    Button copyReport=Find<Button>(report,"reportCopy");
+                    Assert(copyReport!=null && !copyReport.IsEnabled && Find<Button>(report,"reportRefresh")!=null,
+                        "Report controls unavailable or copy enabled before measurement");
+                    var local=new NetworkProbes.LocalDiagnostics { Checked=DateTime.Now, Route="Маршрут: fixture",
+                        Interfaces="fixture interface", Proxy="Системный прокси WinINET", Dns="DNS-серверы активных",
+                        ProxySettings=new NetworkProbes.ProxySnapshot{Enabled=false} };
+                    var measured=new NetworkPlugin.ReportSnapshot { Local=local, ChecksReport="fixture checks",
+                        Probes=new[]{new NetworkChecks.DiagnosticProbe{Address="fixture",Protocol="ICMP",Detail="нет ответа",Available=false},
+                            new NetworkChecks.DiagnosticProbe{Address="https fixture",Protocol="HTTPS",Detail="245 мс",Available=true,HttpsAvailable=true}} };
+                    typeof(NetworkPlugin).GetMethod("RenderDiagnosticReport",Flags).Invoke(null,new object[]{measured});
+                    Assert(copyReport.IsEnabled && box.Text.Contains("fixture checks") && box.Text.Contains("DNS-серверы активных") &&
+                        Find<Button>(report,"reportSection-vpn")==null && Find<Button>(report,"reportSection-country")==null,
+                        "Full report or optional section mismatch");
+                    Button details=Find<Button>(report,"reportSection-full");
+                    Assert(details!=null && box.Visibility==Visibility.Collapsed,"Full report not collapsed");
+                    details.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Assert(box.Visibility==Visibility.Visible,"Full report cannot expand");
+                    typeof(NetworkPlugin).GetMethod("RenderDiagnosticReport",Flags).Invoke(null,new object[]{measured});
+                    Assert(box.Visibility==Visibility.Visible,"Refresh lost expanded section");
+                    Find<Button>(report,"reportSection-full").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Assert(box.Visibility==Visibility.Collapsed,"Full report cannot collapse");
+                    Console.WriteLine("PASS: structured diagnostics, optional sections, full report, refresh and expand/collapse");
                     Call("OpenReport"); Assert(Object.ReferenceEquals(report, Get("reportWindow")), "Duplicate report window");
                     Call("OpenSettings");
                     Window settings = (Window)Get("settingsWindow");

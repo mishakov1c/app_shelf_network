@@ -4,6 +4,8 @@ using System.Text;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
 using System.Windows.Threading;
 using System.Net;
 using System.Threading.Tasks;
@@ -24,7 +26,10 @@ namespace AppShelf.Network
         private static Dispatcher dispatcher;
         private static Window reportWindow, settingsWindow;
         private static TextBox reportBox;
-        private static Button refreshButton;
+        private static Button refreshButton, copyReportButton;
+        private static StackPanel reportLayout;
+        private static ReportSnapshot displayedReport;
+        private static readonly HashSet<string> expandedReportSections = new HashSet<string>(StringComparer.Ordinal);
         private static string dataDirectory;
         private static NetworkSettings settings;
         private static DispatcherTimer monitor;
@@ -255,6 +260,8 @@ namespace AppShelf.Network
             finally
             {
                 exitCancellation = null; request.Dispose();
+                if (displayedReport != null && reportLayout != null && settings.ShowExitCountry && !reportPending)
+                    RenderDiagnosticReport(displayedReport);
                 if (exitMonitor != null && settings.ShowExitCountry)
                 {
                     if (version != generation) RefreshExitLocation();
@@ -327,14 +334,187 @@ namespace AppShelf.Network
             window.Activate();
         }
 
+        internal sealed class ReportSnapshot
+        {
+            public NetworkProbes.LocalDiagnostics Local;
+            public NetworkChecks.DiagnosticProbe[] Probes;
+            public NetworkProbes.ConnectivitySnapshot Connectivity;
+            public string ChecksReport;
+        }
+
+        private static readonly Brush ReportGood = new SolidColorBrush(Color.FromRgb(94,213,161));
+        private static readonly Brush ReportWarn = new SolidColorBrush(Color.FromRgb(245,196,117));
+
+        private static Border ReportCard(UIElement content)
+        {
+            return new Border { Child=content, Background=PluginTheme.Surface, BorderBrush=PluginTheme.BorderColor,
+                BorderThickness=new Thickness(1), CornerRadius=new CornerRadius(9), Padding=new Thickness(12),
+                Margin=new Thickness(0,0,0,8) };
+        }
+
+        private static void ReportHeading(string value)
+        {
+            TextBlock label=PluginTheme.Label(value,15);
+            label.FontWeight=FontWeights.SemiBold; label.Margin=new Thickness(0,10,0,8);
+            reportLayout.Children.Add(label);
+        }
+
+        private static Border MetricCard(string title, string value, string note, Brush color)
+        {
+            StackPanel box=new StackPanel();
+            box.Children.Add(PluginTheme.Label(title,12,true));
+            TextBlock text=PluginTheme.Label(value,17);
+            text.FontWeight=FontWeights.SemiBold; text.Foreground=color ?? PluginTheme.Foreground;
+            text.Margin=new Thickness(0,5,0,4); box.Children.Add(text);
+            box.Children.Add(PluginTheme.Label(note,11,true));
+            Border card=ReportCard(box); card.Margin=new Thickness(0,0,8,8);
+            return card;
+        }
+
+        private static void DiagnosticRow(StackPanel parent, string label, string detail, Brush color)
+        {
+            Grid row=new Grid { Margin=new Thickness(0,3,0,7) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width=new GridLength(1,GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width=new GridLength(1,GridUnitType.Star) });
+            TextBlock name=PluginTheme.Label(label,13,true); name.Margin=new Thickness(0,0,12,0);
+            TextBlock value=PluginTheme.Label(detail,13);
+            value.Foreground=color ?? PluginTheme.Foreground;
+            Grid.SetColumn(value,1); row.Children.Add(name); row.Children.Add(value); parent.Children.Add(row);
+        }
+
+        private static void DiagnosticSection(string id, string title, string body, TextBox full)
+        {
+            StackPanel layout=new StackPanel();
+            Button toggle=PluginTheme.Button((expandedReportSections.Contains(id) ? "▾  " : "▸  ") + title);
+            toggle.Tag="reportSection-"+id;
+            toggle.HorizontalAlignment=HorizontalAlignment.Stretch;
+            toggle.HorizontalContentAlignment=HorizontalAlignment.Left;
+            toggle.Margin=new Thickness(0);
+            FrameworkElement details;
+            if (full != null) details=full;
+            else
+            {
+                TextBox text=PluginTheme.Report(); text.Text=body ?? "";
+                text.MaxHeight=260; details=text;
+            }
+            details.Margin=new Thickness(0,8,0,0);
+            details.Visibility=expandedReportSections.Contains(id) ? Visibility.Visible : Visibility.Collapsed;
+            toggle.Click += delegate
+            {
+                bool opening=details.Visibility!=Visibility.Visible;
+                if (opening) expandedReportSections.Add(id); else expandedReportSections.Remove(id);
+                details.Visibility=opening ? Visibility.Visible : Visibility.Collapsed;
+                toggle.Content=(opening ? "▾  " : "▸  ") + title;
+            };
+            layout.Children.Add(toggle); layout.Children.Add(details);
+            reportLayout.Children.Add(ReportCard(layout));
+        }
+
+        private static void ClearDiagnosticReport(string message)
+        {
+            displayedReport=null;
+            if (reportLayout==null) return;
+            reportLayout.Children.Clear();
+            reportLayout.Children.Add(ReportCard(PluginTheme.Label(message,14,true)));
+            reportBox.Text="";
+            copyReportButton.IsEnabled=false;
+        }
+
+        private static void RenderDiagnosticReport(ReportSnapshot snapshot)
+        {
+            if (reportLayout==null || snapshot==null || snapshot.Local==null) return;
+            displayedReport=snapshot;
+            // Clear the visual tree and detach the reusable full-report text box
+            // from its former parent before reconstructing the expanded sections.
+            Panel oldParent=reportBox.Parent as Panel;
+            if(oldParent!=null) oldParent.Children.Remove(reportBox);
+            reportLayout.Children.Clear();
+            NetworkProbes.LocalDiagnostics local=snapshot.Local;
+            int total=0, reachable=0, https=0;
+            if (snapshot.Probes!=null)
+            {
+                total=snapshot.Probes.Length;
+                foreach (NetworkChecks.DiagnosticProbe probe in snapshot.Probes)
+                { if(probe.Available) reachable++; if(probe.HttpsAvailable) https++; }
+            }
+            else if(snapshot.Connectivity!=null)
+            {
+                total=2;
+                if((snapshot.Connectivity.DirectHttps??"").StartsWith("доступен",StringComparison.Ordinal)) reachable++;
+                if((snapshot.Connectivity.SystemHttps??"").StartsWith("доступен",StringComparison.Ordinal)) reachable++;
+                https=reachable;
+            }
+            string headline=reachable==0 ? "Доступность не подтверждена" :
+                reachable<total ? "Часть проверок успешна" :
+                https==total ? "Проверенные HTTPS-адреса доступны" :
+                "Проверенные адреса отвечают";
+            StackPanel summary=new StackPanel();
+            TextBlock headlineLabel=PluginTheme.Label(headline,18);
+            headlineLabel.FontWeight=FontWeights.SemiBold;
+            headlineLabel.Foreground=reachable==total && total>0 ? ReportGood : ReportWarn;
+            summary.Children.Add(headlineLabel);
+            summary.Children.Add(PluginTheme.Label("Проверены только указанные адреса и протоколы. Выбор маршрута не подтверждает работу VPN.",12,true));
+            summary.Children.Add(PluginTheme.Label("Последняя проверка: "+local.Checked.ToString("g"),11,true));
+            reportLayout.Children.Add(ReportCard(summary));
+
+            UniformGrid metrics=new UniformGrid { Columns=2 };
+            metrics.Children.Add(MetricCard("Доступность",reachable+" из "+total+" проверок",
+                https>0 ? "HTTPS подтверждён: "+https : "HTTPS не подтверждён",
+                reachable==total && total>0 ? ReportGood : ReportWarn));
+            metrics.Children.Add(MetricCard("VPN / TUN", settings.VpnEnabled ? local.VpnStatus ?? "Нет данных" : "Модуль выключен",
+                "Выбор Windows для проверенных IPv4-адресов", null));
+            if(settings.ShowExitCountry)
+            {
+                bool stale=exitLocation!=null && (exitFailed || DateTime.Now-exitLastSuccess>TimeSpan.FromSeconds(75));
+                metrics.Children.Add(MetricCard("Страна выхода",ExitIndicator(),"По измеренному маршруту Cloudflare",stale||exitLocation==null?ReportWarn:null));
+                metrics.Children.Add(MetricCard("Публичный IP",exitLocation==null?"Нет данных":exitLocation.Address,
+                    exitLocation==null?"Нет успешной проверки":
+                    (stale?"Не подтверждён · ":"Проверено · ")+exitLastSuccess.ToString("g"),stale?ReportWarn:null));
+            }
+            reportLayout.Children.Add(metrics);
+            ReportHeading("Доступность адресов");
+            StackPanel checks=new StackPanel();
+            if(snapshot.Probes!=null) foreach(NetworkChecks.DiagnosticProbe probe in snapshot.Probes)
+                DiagnosticRow(checks,probe.Address+" · "+probe.Protocol,probe.Detail,
+                    probe.HttpsAvailable?ReportGood:probe.Available?PluginTheme.Foreground:ReportWarn);
+            else if(snapshot.Connectivity!=null)
+            {
+                DiagnosticRow(checks,"DNS ya.ru",snapshot.Connectivity.Dns,null);
+                DiagnosticRow(checks,"HTTPS напрямую",snapshot.Connectivity.DirectHttps,null);
+                DiagnosticRow(checks,"HTTPS через системный прокси",snapshot.Connectivity.SystemHttps,null);
+            }
+            reportLayout.Children.Add(ReportCard(checks));
+            ReportHeading("Подключение");
+            StackPanel connection=new StackPanel();
+            DiagnosticRow(connection,"Маршрут к 1.1.1.1",NetworkChecks.CompactRoute(local.Route),null);
+            if(settings.VpnEnabled) DiagnosticRow(connection,"VPN / TUN",local.VpnStatus??"Нет данных",null);
+            DiagnosticRow(connection,"Ручной прокси Windows",local.ProxySettings==null?"Нет данных":
+                local.ProxySettings.Enabled?"Включён":"Выключен",null);
+            if(local.ProxySettings!=null) DiagnosticRow(connection,"PAC-скрипт",
+                String.IsNullOrWhiteSpace(local.ProxySettings.AutoConfigUrl)?"Не указан":"Указан",null);
+            reportLayout.Children.Add(ReportCard(connection));
+            ReportHeading("Технические подробности");
+            DiagnosticSection("interfaces","Сетевые интерфейсы",local.Interfaces,null);
+            DiagnosticSection("dns","DNS-серверы",local.Dns,null);
+            DiagnosticSection("proxy","Прокси",local.Proxy+"\nWinHTTP, PAC и браузерные расширения могут использовать другие настройки прокси.",null);
+            DiagnosticSection("routes","Маршруты IPv4",local.Route+"\n"+(local.Routes??"Таблица выбранных VPN-адаптеров не проверялась."),null);
+            if(settings.VpnEnabled) DiagnosticSection("vpn","VPN / TUN",local.Vpn,null);
+            string exit=settings.ShowExitCountry?ExitReport():"";
+            if(settings.ShowExitCountry) DiagnosticSection("country","Определение страны выхода",exit,null);
+            reportBox.Text=snapshot.ChecksReport+Environment.NewLine+Environment.NewLine+local.ToReport()+
+                (String.IsNullOrEmpty(exit)?"":Environment.NewLine+Environment.NewLine+exit);
+            DiagnosticSection("full","Полный текст отчёта",null,reportBox);
+            copyReportButton.IsEnabled=true;
+        }
+
         private static void OpenReport()
         {
             if (reportWindow != null) { Activate(reportWindow); return; }
-            Window form = new Window { Title = "AppShelf — Диагностика сети", Width = 790, Height = 640,
+            Window form = new Window { Title = "AppShelf — Диагностика сети", Width = 790, Height = 720,
                 MinWidth = 520, MinHeight = 400, WindowStartupLocation = WindowStartupLocation.CenterScreen };
             PluginTheme.Prepare(form);
-            DockPanel root = new DockPanel { Margin = new Thickness(22) }; form.Content = root;
-            StackPanel header = new StackPanel { Margin = new Thickness(0, 0, 0, 16) };
+            DockPanel root = new DockPanel { Margin = new Thickness(18) }; form.Content = root;
+            StackPanel header = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
             TextBlock heading = PluginTheme.Label("Диагностика сети", 22);
             heading.FontWeight = FontWeights.SemiBold; header.Children.Add(heading);
             TextBlock hint = PluginTheme.Label("Проверки соединения, DNS, прокси и маршрутов Windows.", 13, true);
@@ -342,19 +522,23 @@ namespace AppShelf.Network
             DockPanel.SetDock(header, Dock.Top); root.Children.Add(header);
             WrapPanel commands = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
             DockPanel.SetDock(commands, Dock.Bottom); root.Children.Add(commands);
-            Button refresh = PluginTheme.Button("Повторить проверку", true);
-            Button copy = PluginTheme.Button("Скопировать отчёт");
+            Button refresh = PluginTheme.Button("Обновить", true); refresh.Tag="reportRefresh";
+            Button copy = PluginTheme.Button("Скопировать полный отчёт"); copy.Tag="reportCopy"; copy.IsEnabled=false;
             Button config = PluginTheme.Button("Настройки");
-            TextBox report = PluginTheme.Report();
+            TextBox report = PluginTheme.Report(); report.MaxHeight=280; report.Tag="reportFullText";
             commands.Children.Add(refresh); commands.Children.Add(copy); commands.Children.Add(config);
             AddRecoveryControls(form, commands, config);
-            root.Children.Add(report);
+            StackPanel layout=new StackPanel();
+            ScrollViewer scroll=new ScrollViewer { Content=layout, VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled };
+            root.Children.Add(scroll);
             refresh.Click += delegate { RefreshReport(); };
-            copy.Click += delegate { try { if (report.Text.Length != 0) Clipboard.SetText(report.Text); } catch (Exception ex) { MessageBox.Show(form, ex.Message, "Сеть", MessageBoxButton.OK, MessageBoxImage.Error); } };
+            copy.Click += delegate { try { if (copy.IsEnabled && report.Text.Length != 0) Clipboard.SetText(report.Text); } catch (Exception ex) { MessageBox.Show(form, ex.Message, "Сеть", MessageBoxButton.OK, MessageBoxImage.Error); } };
             config.Click += delegate { OpenSettings(); };
             form.Closing += delegate(object sender, System.ComponentModel.CancelEventArgs args) { if (recoveryBusy) args.Cancel = true; };
-            form.Closed += delegate { if (reportWindow == form) { reportWindow = null; reportBox = null; refreshButton = null; } };
-            reportWindow = form; reportBox = report; refreshButton = refresh;
+            form.Closed += delegate { if (reportWindow == form) { reportWindow = null; reportBox = null; refreshButton = null; copyReportButton=null; reportLayout=null; displayedReport=null; expandedReportSections.Clear(); } };
+            reportWindow = form; reportBox = report; refreshButton = refresh; copyReportButton=copy; reportLayout=layout;
+            ClearDiagnosticReport("Проверяем…");
             form.Show(); RefreshReport();
         }
 
@@ -367,28 +551,32 @@ namespace AppShelf.Network
             NetworkSettings captured = settings;
             TextBox target = reportBox;
             Button button = refreshButton;
-            button.IsEnabled = false; target.Text = "Проверяем…";
+            button.IsEnabled = false;
+            ClearDiagnosticReport("Проверяем…");
+            if(captured.ShowExitCountry) RefreshExitLocation();
             try
             {
-                string local = await Task.Run(delegate { return NetworkProbes.LocalReport() +
-                    (captured.VpnEnabled ? Environment.NewLine + Environment.NewLine + VpnModule.Report(captured) : ""); });
-                string report;
+                Task<NetworkProbes.LocalDiagnostics> local=Task.Run(delegate { return NetworkProbes.ReadLocalDiagnostics(captured); });
+                ReportSnapshot snapshot=new ReportSnapshot();
                 if (String.IsNullOrWhiteSpace(captured.NetworkCheck1Mode) && String.IsNullOrWhiteSpace(captured.NetworkCheck2Mode))
-                    report = (await NetworkProbes.CheckConnectivityAsync()).ToReport();
+                {
+                    snapshot.Connectivity=await NetworkProbes.CheckConnectivityAsync();
+                    snapshot.ChecksReport=snapshot.Connectivity.ToReport();
+                }
                 else
                 {
-                    Task<string> a = NetworkChecks.ProbeAsync(NetworkChecks.Resolve(captured,1),1);
-                    Task<string> b = NetworkChecks.ProbeAsync(NetworkChecks.Resolve(captured,2),2);
+                    Task<NetworkChecks.DiagnosticProbe> a=NetworkChecks.CheckTargetAsync(NetworkChecks.Resolve(captured,1),1);
+                    Task<NetworkChecks.DiagnosticProbe> b=NetworkChecks.CheckTargetAsync(NetworkChecks.Resolve(captured,2),2);
                     await Task.WhenAll(a,b);
-                    report = "Проверки пользовательских адресов (не оценка всего интернета):" +
-                        Environment.NewLine + a.Result + Environment.NewLine + b.Result;
+                    snapshot.Probes=new[]{a.Result,b.Result};
+                    snapshot.ChecksReport="Проверки пользовательских адресов (не оценка всего интернета):"+
+                        Environment.NewLine+a.Result.Report+Environment.NewLine+b.Result.Report;
                 }
-                if (version == generation && target == reportBox)
-                    target.Text = report + Environment.NewLine + Environment.NewLine + local +
-                        (settings.ShowExitCountry ? Environment.NewLine + Environment.NewLine + ExitReport() : "");
+                snapshot.Local=await local;
+                if (version == generation && target == reportBox) RenderDiagnosticReport(snapshot);
             }
             catch (Exception ex)
-            { if (target == reportBox && version == generation) target.Text = "Ошибка диагностики: " + ex.Message; }
+            { if (target == reportBox && version == generation) ClearDiagnosticReport("Ошибка диагностики: " + ex.Message); }
             finally
             {
                 reportPending = false;
@@ -473,7 +661,7 @@ namespace AppShelf.Network
                     vpn.Apply(next);
                     next.Save(dataDirectory);
                     settings = next; generation++; ResetResults(); UpdateMonitor(); UpdateExitMonitor();
-                    if (reportBox != null) reportBox.Text = "Настройки изменились. Повторите проверку.";
+                    if (reportBox != null) ClearDiagnosticReport("Настройки изменились. Повторите проверку.");
                     UpdateRecoveryControls();
                     form.Close();
                 }

@@ -167,13 +167,21 @@ namespace AppShelf.Network
         // Only the VPN-specific appendix. Common DNS, proxy and connectivity appear once in the main report.
         internal static string Report(NetworkSettings settings)
         {
+            string status, routes;
+            return Report(settings, out status, out routes);
+        }
+
+        internal static string Report(NetworkSettings settings, out string status, out string routes)
+        {
+            status = null; routes = null;
             if (!settings.VpnEnabled) return "";
             WindowsVpnSystem system = new WindowsVpnSystem();
             VpnAdapter[] adapters = Array.FindAll(system.Adapters(), delegate(VpnAdapter a) { return Selected(settings.VpnAdapterIds, a.Id); });
             int[] sampled = new[] { BestIndex("1.1.1.1"), BestIndex("8.8.8.8") };
             StringBuilder text = new StringBuilder("VPN / TUN" + Environment.NewLine);
-            text.AppendLine(settings.VpnAdapterIds == null || settings.VpnAdapterIds.Length == 0 ?
-                "Адаптеры не выбраны." : DescribeTun(adapters, sampled));
+            status = settings.VpnAdapterIds == null || settings.VpnAdapterIds.Length == 0 ?
+                "Адаптеры не выбраны." : DescribeTun(adapters, sampled);
+            text.AppendLine(status);
             text.AppendLine("Выбор Windows (индексы IPv4): 1.1.1.1 → #" + sampled[0] + "; 8.8.8.8 → #" + sampled[1] + ". -1 означает ошибку чтения.");
             if (settings.VpnAdapterIds != null) foreach (string id in settings.VpnAdapterIds)
             {
@@ -181,8 +189,9 @@ namespace AppShelf.Network
                 text.AppendLine(adapter == null ? "  Не найден: " + id : "  " + adapter + " · интерфейс #" + adapter.Index);
                 if (adapter != null && adapter.Ipv4 != null) foreach (string ip in adapter.Ipv4) text.AppendLine("    IPv4: " + ip);
             }
-            try { text.Append(Routes(adapters)); }
-            catch (Exception ex) { text.AppendLine("Ошибка таблицы IPv4: " + ex.Message); }
+            try { routes = Routes(adapters); }
+            catch (Exception ex) { routes = "Ошибка таблицы IPv4: " + ex.Message + Environment.NewLine; }
+            text.Append(routes);
             VpnProcess[] processes = system.Processes();
             if (settings.VpnProcessPaths != null) foreach (string path in settings.VpnProcessPaths)
                 text.AppendLine("  Программа: " + path + " · процессов: " +

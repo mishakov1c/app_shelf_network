@@ -215,29 +215,56 @@ namespace AppShelf.Network
                 ? result.Substring(prefix.Length) : result;
         }
 
+        internal sealed class DiagnosticProbe
+        {
+            public string Address, Protocol, Report, Detail;
+            public bool Available;
+            public bool HttpsAvailable;
+            public bool IcmpOnly;
+        }
+
         internal static async Task<string> ProbeAsync(Target target, int index)
         {
+            return (await CheckTargetAsync(target, index)).Report;
+        }
+
+        internal static async Task<DiagnosticProbe> CheckTargetAsync(Target target, int index)
+        {
+            DiagnosticProbe result = new DiagnosticProbe { Address = Label(target,index), Protocol = target.Mode };
             if (!String.IsNullOrWhiteSpace(target.Error))
-                return "Проверка " + index + ": " + target.Error;
+            {
+                result.Report = "Проверка " + index + ": " + target.Error;
+                result.Detail = target.Error;
+                return result;
+            }
             if (target.Mode == "default")
-                return await NetworkProbes.ProbeEndpoint(target.Host,
+            {
+                return await NetworkProbes.CheckEndpointAsync(target.Host,
                     index == 1 ? "https://1.1.1.1/cdn-cgi/trace" : "https://ya.ru/");
+            }
             long? duration;
+            string missing;
             if (target.Mode == "icmp")
             {
                 duration = await NetworkProbes.TryIcmp(target.Host);
-                return "ICMP " + target.Host + ": " +
-                    (duration.HasValue ? duration.Value + " мс" : "нет ответа (ICMP может блокироваться)");
+                result.Protocol = "ICMP"; missing = "нет ответа (ICMP может блокироваться)";
+                result.IcmpOnly = true;
             }
-            if (target.Mode == "https")
+            else if (target.Mode == "https")
             {
                 duration = await NetworkProbes.TryHttps(target.Value);
-                return "HTTPS " + target.Value + ": " +
-                    (duration.HasValue ? duration.Value + " мс" : "нет ответа");
+                result.Protocol = "HTTPS"; missing = "нет ответа";
             }
-            duration = await NetworkProbes.TryTcp(target.Host, target.Port);
-            return "TCP " + target.Value + ": " +
-                (duration.HasValue ? duration.Value + " мс" : "нет соединения");
+            else
+            {
+                duration = await NetworkProbes.TryTcp(target.Host, target.Port);
+                result.Protocol = "TCP"; missing = "нет соединения";
+            }
+            result.Available = duration.HasValue;
+            result.HttpsAvailable = result.Available && target.Mode == "https";
+            result.Detail = duration.HasValue ? duration.Value + " мс" : missing;
+            result.Report = result.Protocol + " " + (target.Mode == "icmp" ? target.Host : target.Value) + ": " + result.Detail;
+            return result;
         }
     }
 
@@ -273,22 +300,29 @@ namespace AppShelf.Network
 
         internal static async Task<string> ProbeEndpoint(string host, string httpsUrl)
         {
-            // Run tests simultaneously. HTTPS measures the HTTP request, not ICMP latency.
+            return (await CheckEndpointAsync(host, httpsUrl)).Report;
+        }
+
+        internal static async Task<NetworkChecks.DiagnosticProbe> CheckEndpointAsync(string host, string httpsUrl)
+        {
             Task<long?> icmp = TryIcmp(host);
             Task<long?> https = TryHttps(httpsUrl);
             await Task.WhenAll(icmp, https);
             string icmpText = icmp.Result.HasValue ? "ICMP " + icmp.Result.Value + " мс" : "ICMP —";
             string connectionText;
+            long? tcp = null;
             if (https.Result.HasValue)
                 connectionText = "HTTPS " + https.Result.Value + " мс";
             else
             {
-                // An HTTPS failure may be due to TLS or HTTP policy, not routing.
-                long? tcp = await TryTcp(host);
+                tcp = await TryTcp(host);
                 connectionText = tcp.HasValue ? "TCP 443 " + (tcp.Value == 0 ? "<1" : tcp.Value.ToString()) +
                     " мс (HTTPS сбой)" : "HTTPS/TCP —";
             }
-            return host + ": " + icmpText + " · " + connectionText;
+            string detail = icmpText + " · " + connectionText;
+            return new NetworkChecks.DiagnosticProbe { Address=host, Protocol="ICMP / HTTPS / TCP",
+                Detail=detail, Report=host + ": " + detail, Available=icmp.Result.HasValue || https.Result.HasValue || tcp.HasValue,
+                HttpsAvailable=https.Result.HasValue, IcmpOnly=icmp.Result.HasValue && !https.Result.HasValue && !tcp.HasValue };
         }
 
         private static Task<long?> TryTcp(string host)
@@ -393,9 +427,17 @@ namespace AppShelf.Network
 
         public static string ProxyReport()
         {
+            ProxySnapshot ignored;
+            return ProxyReport(out ignored);
+        }
+
+        private static string ProxyReport(out ProxySnapshot snapshot)
+        {
+            snapshot = null;
             try
             {
                 ProxySnapshot proxy = ReadProxy();
+                snapshot = proxy;
                 StringBuilder result = new StringBuilder();
                 result.AppendLine("Системный прокси WinINET (текущий пользователь):");
                 result.AppendLine("  Ручной прокси: " + (proxy.Enabled ? "включён" : "выключен"));
@@ -568,14 +610,39 @@ namespace AppShelf.Network
             return result.ToString();
         }
 
+        internal sealed class LocalDiagnostics
+        {
+            public DateTime Checked;
+            public string Route, Interfaces, Proxy, Dns, VpnStatus, Vpn, Routes;
+            public ProxySnapshot ProxySettings;
+
+            public string ToReport()
+            {
+                return "Проверка: " + Checked.ToString("yyyy-MM-dd HH:mm:ss") + Environment.NewLine +
+                    Route + Environment.NewLine +
+                    "Маршрут показывает выбранный интерфейс Windows, а не состояние VPN." + Environment.NewLine +
+                    Interfaces + Environment.NewLine + Proxy + Environment.NewLine + Dns + Environment.NewLine +
+                    "WinHTTP, PAC и браузерные расширения могут использовать другие настройки прокси." +
+                    (String.IsNullOrEmpty(Vpn) ? "" : Environment.NewLine + Environment.NewLine + Vpn);
+            }
+        }
+
+        internal static LocalDiagnostics ReadLocalDiagnostics(NetworkSettings settings)
+        {
+            LocalDiagnostics result = new LocalDiagnostics { Checked=DateTime.Now, Route=RouteSummary(),
+                Interfaces=ActiveInterfacesSummary(), Dns=DnsServersReport() };
+            result.Proxy = ProxyReport(out result.ProxySettings);
+            if (settings != null && settings.VpnEnabled)
+            {
+                try { result.Vpn = VpnModule.Report(settings, out result.VpnStatus, out result.Routes); }
+                catch (Exception ex) { result.VpnStatus="Ошибка проверки TUN"; result.Vpn="VPN / TUN" + Environment.NewLine + ex.Message; }
+            }
+            return result;
+        }
+
         internal static string LocalReport()
         {
-            return "Проверка: " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + Environment.NewLine +
-                RouteSummary() + Environment.NewLine +
-                "Маршрут показывает выбранный интерфейс Windows, а не состояние VPN." + Environment.NewLine +
-                ActiveInterfacesSummary() + Environment.NewLine + ProxyReport() + Environment.NewLine +
-                DnsServersReport() + Environment.NewLine +
-                "WinHTTP, PAC и браузерные расширения могут использовать другие настройки прокси.";
+            return ReadLocalDiagnostics(null).ToReport();
         }
     }
     // Read-only experimental lookup. No credentials, redirects, user data or

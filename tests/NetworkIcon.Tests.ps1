@@ -271,13 +271,23 @@ try {
     }
     Write-Host 'PASS: both real EXE windows provide small/large native icons and are eligible for taskbar and Alt+Tab.'
     $editCondition = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::Edit)
-    $report = $diagnostics.FindFirst([Windows.Automation.TreeScope]::Descendants,$editCondition)
     $clock.Restart()
+    $full = $null
     do {
-        $value = ([Windows.Automation.ValuePattern]$report.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)).Current.Value
-        if ($value.Contains('Системный прокси WinINET')) { break }
+        $full = $diagnostics.FindFirst([Windows.Automation.TreeScope]::Descendants,
+            (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty,'▸  Полный текст отчёта')))
+        if ($null -ne $full) { break }
         Start-Sleep -Milliseconds 100
     } while ($clock.ElapsedMilliseconds -lt 15000)
+    if ($null -eq $full) { throw 'Structured report did not finish.' }
+    ([Windows.Automation.InvokePattern]$full.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern)).Invoke()
+    Start-Sleep -Milliseconds 200
+    $value = ''
+    foreach ($edit in $diagnostics.FindAll([Windows.Automation.TreeScope]::Descendants,$editCondition)) {
+        $candidate = ([Windows.Automation.ValuePattern]$edit.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)).Current.Value
+        if ($candidate.Contains('Системный прокси WinINET') -and $candidate.Contains('DNS-серверы активных')) { $value=$candidate; break }
+    }
+    if ([string]::IsNullOrEmpty($value)) { throw 'Expanded full report not found.' }
     if ([regex]::Matches($value,'Системный прокси WinINET').Count -ne 1 -or [regex]::Matches($value,'DNS-серверы активных').Count -ne 1) {
         throw 'Common diagnostics are missing or duplicated.'
     }
