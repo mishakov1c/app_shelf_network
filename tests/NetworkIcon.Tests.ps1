@@ -234,9 +234,11 @@ try {
             $buttons = $window.FindAll([Windows.Automation.TreeScope]::Descendants,
                 (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::Button)))
             foreach ($button in $buttons) {
-                # Settings content intentionally scrolls/clips at its viewport.
-                # Only the fixed footer must remain wholly inside the window.
+                # Scrollable content may be partially visible at a viewport edge.
+                # Fixed footer controls must always remain wholly inside the window.
+                # Diagnostic sections are separately checked after scrolling below.
                 if ($name -eq 'settings' -and $button.Current.Name -notin @('Сохранить','Отмена')) { continue }
+                if ($name -eq 'diagnostics' -and $button.Current.AutomationId.StartsWith('diagnostic-section-')) { continue }
                 $rect = $button.Current.BoundingRectangle
                 $bounds = $window.Current.BoundingRectangle
                 if (-not $button.Current.IsOffscreen -and $rect.Width -gt 0 -and
@@ -280,13 +282,40 @@ try {
         Start-Sleep -Milliseconds 100
     } while ($clock.ElapsedMilliseconds -lt 15000)
     if ($null -eq $full) { throw 'Structured report did not finish.' }
+    $scroll = $diagnostics.FindFirst([Windows.Automation.TreeScope]::Descendants,
+        (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::AutomationIdProperty,'diagnostic-scroll'))
+    $transform = [Windows.Automation.TransformPattern]$diagnostics.GetCurrentPattern([Windows.Automation.TransformPattern]::Pattern)
+    $transform.Resize(520,400)
+    Start-Sleep -Milliseconds 200
+    $scrollPattern = [Windows.Automation.ScrollPattern]$scroll.GetCurrentPattern([Windows.Automation.ScrollPattern]::Pattern)
+    if (-not $scrollPattern.Current.VerticallyScrollable) { throw 'Diagnostic sections cannot scroll at minimum size.' }
+    $scrollPattern.SetScrollPercent(-1,100)
+    Start-Sleep -Milliseconds 200
+    $rect=$full.Current.BoundingRectangle; $bounds=$scroll.Current.BoundingRectangle
+    if ($full.Current.IsOffscreen -or $rect.Top -lt $bounds.Top-2 -or $rect.Bottom -gt $bounds.Bottom+2 -or
+        $rect.Left -lt $bounds.Left-2 -or $rect.Right -gt $bounds.Right+2) { throw 'Full report section not reachable within viewport.' }
+    [NetworkIconNative]::Window([IntPtr]$diagnostics.Current.NativeWindowHandle,$OutputDirectory,'diagnostics-scrolled')
     ([Windows.Automation.InvokePattern]$full.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern)).Invoke()
     Start-Sleep -Milliseconds 200
-    $value = ''
-    foreach ($edit in $diagnostics.FindAll([Windows.Automation.TreeScope]::Descendants,$editCondition)) {
-        $candidate = ([Windows.Automation.ValuePattern]$edit.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)).Current.Value
-        if ($candidate.Contains('Системный прокси WinINET') -and $candidate.Contains('DNS-серверы активных')) { $value=$candidate; break }
+    $scrollPattern.SetScrollPercent(-1,100)
+    Start-Sleep -Milliseconds 150
+    $edit = $diagnostics.FindFirst([Windows.Automation.TreeScope]::Descendants,
+        (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::AutomationIdProperty,'diagnostic-full-text'))
+    if ($null -eq $edit) { throw 'Expanded report field missing.' }
+    $value = ([Windows.Automation.ValuePattern]$edit.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)).Current.Value
+    $copy = $diagnostics.FindFirst([Windows.Automation.TreeScope]::Descendants,
+        (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::AutomationIdProperty,'diagnostic-copy'))
+    $refresh = $diagnostics.FindFirst([Windows.Automation.TreeScope]::Descendants,
+        (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::AutomationIdProperty,'diagnostic-refresh'))
+    if ($null -eq $copy -or $null -eq $refresh -or -not $copy.Current.IsEnabled -or -not $refresh.Current.IsEnabled) {
+        throw 'Fixed report controls unavailable.'
     }
+    ([Windows.Automation.InvokePattern]$copy.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern)).Invoke()
+    Start-Sleep -Milliseconds 200
+    if ((Get-Clipboard -Raw) -cne $value) { throw 'Copy report did not copy complete text.' }
+    Write-Host 'PASS: minimum viewport reaches full report and fixed copy action copies exact text.'
+    $transform.Resize(790,640)
+    Start-Sleep -Milliseconds 200
     if ([string]::IsNullOrEmpty($value)) { throw 'Expanded full report not found.' }
     if ([regex]::Matches($value,'Системный прокси WinINET').Count -ne 1 -or [regex]::Matches($value,'DNS-серверы активных').Count -ne 1) {
         throw 'Common diagnostics are missing or duplicated.'

@@ -389,6 +389,7 @@ namespace AppShelf.Network
             toggle.Tag="reportSection-"+id;
             toggle.HorizontalAlignment=HorizontalAlignment.Stretch;
             toggle.HorizontalContentAlignment=HorizontalAlignment.Left;
+            System.Windows.Automation.AutomationProperties.SetAutomationId(toggle,"diagnostic-section-"+id);
             toggle.Margin=new Thickness(0);
             FrameworkElement details;
             if (full != null) details=full;
@@ -523,14 +524,19 @@ namespace AppShelf.Network
             WrapPanel commands = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
             DockPanel.SetDock(commands, Dock.Bottom); root.Children.Add(commands);
             Button refresh = PluginTheme.Button("Обновить", true); refresh.Tag="reportRefresh";
+            System.Windows.Automation.AutomationProperties.SetAutomationId(refresh,"diagnostic-refresh");
             Button copy = PluginTheme.Button("Скопировать полный отчёт"); copy.Tag="reportCopy"; copy.IsEnabled=false;
+            System.Windows.Automation.AutomationProperties.SetAutomationId(copy,"diagnostic-copy");
             Button config = PluginTheme.Button("Настройки");
             TextBox report = PluginTheme.Report(); report.MaxHeight=280; report.Tag="reportFullText";
+            System.Windows.Automation.AutomationProperties.SetAutomationId(report,"diagnostic-full-text");
             commands.Children.Add(refresh); commands.Children.Add(copy); commands.Children.Add(config);
             AddRecoveryControls(form, commands, config);
             StackPanel layout=new StackPanel();
             ScrollViewer scroll=new ScrollViewer { Content=layout, VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
                 HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled };
+            scroll.ClipToBounds=true;
+            System.Windows.Automation.AutomationProperties.SetAutomationId(scroll,"diagnostic-scroll");
             root.Children.Add(scroll);
             refresh.Click += delegate { RefreshReport(); };
             copy.Click += delegate { try { if (copy.IsEnabled && report.Text.Length != 0) Clipboard.SetText(report.Text); } catch (Exception ex) { MessageBox.Show(form, ex.Message, "Сеть", MessageBoxButton.OK, MessageBoxImage.Error); } };
