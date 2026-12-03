@@ -283,7 +283,7 @@ try {
     } while ($clock.ElapsedMilliseconds -lt 15000)
     if ($null -eq $full) { throw 'Structured report did not finish.' }
     $scroll = $diagnostics.FindFirst([Windows.Automation.TreeScope]::Descendants,
-        (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::AutomationIdProperty,'diagnostic-scroll'))
+        (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::AutomationIdProperty,'diagnostic-scroll')))
     $transform = [Windows.Automation.TransformPattern]$diagnostics.GetCurrentPattern([Windows.Automation.TransformPattern]::Pattern)
     $transform.Resize(520,400)
     Start-Sleep -Milliseconds 200
@@ -300,13 +300,13 @@ try {
     $scrollPattern.SetScrollPercent(-1,100)
     Start-Sleep -Milliseconds 150
     $edit = $diagnostics.FindFirst([Windows.Automation.TreeScope]::Descendants,
-        (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::AutomationIdProperty,'diagnostic-full-text'))
+        (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::AutomationIdProperty,'diagnostic-full-text')))
     if ($null -eq $edit) { throw 'Expanded report field missing.' }
     $value = ([Windows.Automation.ValuePattern]$edit.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)).Current.Value
     $copy = $diagnostics.FindFirst([Windows.Automation.TreeScope]::Descendants,
-        (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::AutomationIdProperty,'diagnostic-copy'))
+        (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::AutomationIdProperty,'diagnostic-copy')))
     $refresh = $diagnostics.FindFirst([Windows.Automation.TreeScope]::Descendants,
-        (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::AutomationIdProperty,'diagnostic-refresh'))
+        (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::AutomationIdProperty,'diagnostic-refresh')))
     if ($null -eq $copy -or $null -eq $refresh -or -not $copy.Current.IsEnabled -or -not $refresh.Current.IsEnabled) {
         throw 'Fixed report controls unavailable.'
     }
