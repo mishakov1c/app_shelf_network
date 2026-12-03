@@ -14,15 +14,15 @@ using System.Reflection;
 using AppShelf;
 
 [assembly: AssemblyTitle("NetworkPlugin")]
-[assembly: AssemblyVersion("1.2.1.0")]
-[assembly: AssemblyFileVersion("1.2.1.0")]
+[assembly: AssemblyVersion("1.2.2.0")]
+[assembly: AssemblyFileVersion("1.2.2.0")]
 
 namespace AppShelf.Network
 {
     internal static partial class NetworkPlugin
     {
         private const string Id = "appshelf.network";
-        private const string Version = "1.2.1";
+        private const string Version = "1.2.2";
         private static Dispatcher dispatcher;
         private static Window reportWindow, settingsWindow;
         private static TextBox reportBox;

@@ -117,6 +117,32 @@ jobs:
           & ./.test-country/Build.ps1 -OutputDirectory $baseline
           powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File tests/NetworkUpgrade.Tests.ps1 -HostSourceDirectory "$env:GITHUB_WORKSPACE/.test-host" -BaselinePackage (Join-Path $baseline 'NetworkPlugin-1.2.0.asplugin')
           if ($LASTEXITCODE -ne 0) { throw 'Network 1.2.0 upgrade regression failed' }
+      - name: Check out released 1.2.1 preview for upgrade test
+        uses: actions/checkout@v5
+        with:
+          repository: mishakov1c/app_shelf_network
+          ref: 6e6b11e1ced0c396c006cbbbc8c1243d6ad9789c
+          path: .test-country-retry
+          persist-credentials: false
+      - name: Test upgrade from actual 1.2.1
+        shell: powershell
+        run: |
+          $baseline = Join-Path $env:RUNNER_TEMP ('NetworkRetry-' + [guid]::NewGuid().ToString('N'))
+          & ./.test-country-retry/Build.ps1 -OutputDirectory $baseline
+          powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File tests/NetworkUpgrade.Tests.ps1 -HostSourceDirectory "$env:GITHUB_WORKSPACE/.test-host" -BaselinePackage (Join-Path $baseline 'NetworkPlugin-1.2.1.asplugin')
+          if ($LASTEXITCODE -ne 0) { throw 'Network 1.2.1 upgrade regression failed' }
+      - name: Check out stable AppShelf 2.29.0
+        uses: actions/checkout@v5
+        with:
+          repository: mishakov1c/app_shelf
+          ref: 1ec968f18fa579bea2d24533d81c7659fa2971b7
+          path: .test-stable-host
+          persist-credentials: false
+      - name: Test current stable host compatibility
+        shell: powershell
+        run: |
+          powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File tests/NetworkRuntime.Tests.ps1 -HostSourceDirectory "$env:GITHUB_WORKSPACE/.test-stable-host"
+          if ($LASTEXITCODE -ne 0) { throw 'Current stable host compatibility failed' }
       - uses: actions/upload-artifact@v6
         with:
           name: NetworkPlugin-${{ github.sha }}

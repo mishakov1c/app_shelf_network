@@ -1,4 +1,4 @@
-# NetworkPlugin 1.1.1 for AppShelf
+# NetworkPlugin 1.2.2 for AppShelf
 
 Independent Windows WPF network diagnostics plugin for [AppShelf](https://github.com/mishakov1c/app_shelf), plugin API v1.
 Development plan: [ROADMAP.md](ROADMAP.md). Licensing: [NOTICE.md](NOTICE.md), [LICENSE](LICENSE) (GPL-3.0).
@@ -7,7 +7,7 @@ Development plan: [ROADMAP.md](ROADMAP.md). Licensing: [NOTICE.md](NOTICE.md), [
 
 - Two configurable ICMP / HTTPS / TCP checks, default ICMP + HTTPS with TCP fallback.
 - Eight-second monitoring and the original `network1`, `network2`, `route` indicators.
-- One diagnostics window: connectivity, active interfaces, DNS, WinINET proxy and Windows route.
+- Readable diagnostics dashboard: reachability summary, TUN and optional country/IP cards, individual checks, connection settings, expandable technical sections, Refresh and Copy full report.
 - One settings window, with a separate **VPN / TUN** section.
 - Optional VPN module, **off by default**, with explicit adapter and process selection.
 - Optional fourth `tun` indicator; its action opens the same diagnostics window.
@@ -82,7 +82,7 @@ Double-click `Build-Plugin.cmd`, or use Windows PowerShell 5.1 / .NET Framework 
 .\Build-Plugin.cmd --no-open --no-pause
 ```
 
-Output: `dist/NetworkPlugin-1.1.1.asplugin`.
+Output: `dist/NetworkPlugin-1.2.2.asplugin`.
 Repeated builds into the same directory atomically replace the package.
 The build does not install/start the plugin, access a user profile, or require AppShelf sources or internet.
 License and provenance notices are included under `bin/` alongside the single EXE.
@@ -133,7 +133,7 @@ drained stderr, not the request payload or local profile.
 Ordinary commits build/test and upload CI artifacts only. The existing stable/preview workflow is retained:
 an explicitly approved `main` commit with exact subject `release: NetworkPlugin X.Y.Z` publishes stable,
 or `release-preview: NetworkPlugin X.Y.Z` publishes a preview, after all checks pass.
-Manifest and executable versions must agree. **Version 1.1.0 was published as Preview; 1.1.1 adds search and is approved for Preview publication.** The reviewed integration passed push and PR Windows CI, including the actual 1.0.3 upgrade and recovery checks with test doubles. Real system-changing recovery operations have not been accepted; stable publication requires separate acceptance.
+Manifest and executable versions must agree. The user explicitly requested stable 1.2.2 on 2026-12-03. The diagnostics implementation passed the full Windows CI at `6b820c5`; the versioned release still requires its own successful build and publication. Manual acceptance of the new dashboard and real system-changing recovery operations is not confirmed. Recovery remains optional and individually confirmed.
 
 ## Experimental exit country (1.2.0 Preview)
 
@@ -142,3 +142,11 @@ Opt in under network settings and add the Exit country indicator in AppShelf. Th
 ### 1.2.1 Preview
 
 After a failed lookup, retain the last country with an explicit unconfirmed marker; without a successful result show Unavailable. Retry after 15 seconds up to three times per failure streak, then resume the 60-second cadence. The diagnostic report includes the last attempt and a bounded error category or HTTP status, without response bodies or credentials. No additional providers or network checks. Disable clears cached data and cancels the request.
+
+## 1.2.2 — readable diagnostics
+
+[Download the latest stable release](https://github.com/mishakov1c/app_shelf_network/releases/latest).
+
+The new diagnostics window shows the important results first and keeps the detailed report in expandable sections. Refresh repeats the checks; Copy full report copies the complete text, including collapsed sections. Exit-country and public IP are shown only when the opt-in is enabled, and stale results remain explicitly marked. Existing settings, plugin identity, API and upgrade source are unchanged. Country lookup is experimental; real routing and system-changing recovery are not guaranteed by simulated tests.
+
+Русский: новое окно диагностики с краткой сводкой, карточками, результатами проверок, сворачиваемыми техническими разделами, кнопками «Обновить» и «Скопировать полный отчёт». Определение страны и IP и модуль VPN остаются необязательными. Обновление не меняет настройки; включите обновлённый пакет явно. Сетевые сбои и реальные действия восстановления требуют отдельной осторожности.
