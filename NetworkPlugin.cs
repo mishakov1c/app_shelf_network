@@ -14,15 +14,15 @@ using System.Reflection;
 using AppShelf;
 
 [assembly: AssemblyTitle("NetworkPlugin")]
-[assembly: AssemblyVersion("1.2.2.0")]
-[assembly: AssemblyFileVersion("1.2.2.0")]
+[assembly: AssemblyVersion("1.2.3.0")]
+[assembly: AssemblyFileVersion("1.2.3.0")]
 
 namespace AppShelf.Network
 {
     internal static partial class NetworkPlugin
     {
         private const string Id = "appshelf.network";
-        private const string Version = "1.2.2";
+        private const string Version = "1.2.3";
         private static Dispatcher dispatcher;
         private static Window reportWindow, settingsWindow;
         private static TextBox reportBox;
@@ -382,33 +382,43 @@ namespace AppShelf.Network
             Grid.SetColumn(value,1); row.Children.Add(name); row.Children.Add(value); parent.Children.Add(row);
         }
 
-        private static void DiagnosticSection(string id, string title, string body, TextBox full)
+        // A single technical-details card, using the flat disclosure rows of core Settings.
+        private static void DiagnosticDisclosure(Panel parent, string id, string title, FrameworkElement details, bool separator)
         {
-            StackPanel layout=new StackPanel();
-            Button toggle=PluginTheme.Button((expandedReportSections.Contains(id) ? "▾  " : "▸  ") + title);
+            StackPanel row=new StackPanel();
+            if(separator) row.Children.Add(new Border {Height=1,Background=PluginTheme.BorderColor});
+            Button toggle=PluginTheme.DisclosureButton();
             toggle.Tag="reportSection-"+id;
-            toggle.HorizontalAlignment=HorizontalAlignment.Stretch;
-            toggle.HorizontalContentAlignment=HorizontalAlignment.Left;
             System.Windows.Automation.AutomationProperties.SetAutomationId(toggle,"diagnostic-section-"+id);
-            toggle.Margin=new Thickness(0);
-            FrameworkElement details;
-            if (full != null) details=full;
-            else
+            System.Windows.Automation.AutomationProperties.SetName(toggle,title);
+            StackPanel caption=new StackPanel {Orientation=Orientation.Horizontal};
+            TextBlock arrow=PluginTheme.Label("",16,true);
+            arrow.Width=20;arrow.VerticalAlignment=VerticalAlignment.Center;
+            TextBlock label=PluginTheme.Label(title,13);
+            label.FontWeight=FontWeights.SemiBold;label.VerticalAlignment=VerticalAlignment.Center;
+            caption.Children.Add(arrow);caption.Children.Add(label);toggle.Content=caption;
+            Action update=delegate
             {
-                TextBox text=PluginTheme.Report(); text.Text=body ?? "";
-                text.MaxHeight=260; details=text;
-            }
-            details.Margin=new Thickness(0,8,0,0);
-            details.Visibility=expandedReportSections.Contains(id) ? Visibility.Visible : Visibility.Collapsed;
-            toggle.Click += delegate
-            {
-                bool opening=details.Visibility!=Visibility.Visible;
-                if (opening) expandedReportSections.Add(id); else expandedReportSections.Remove(id);
-                details.Visibility=opening ? Visibility.Visible : Visibility.Collapsed;
-                toggle.Content=(opening ? "▾  " : "▸  ") + title;
+                bool expanded=expandedReportSections.Contains(id);
+                arrow.Text=expanded ? "⌄" : "›";
+                details.Visibility=expanded ? Visibility.Visible : Visibility.Collapsed;
+                System.Windows.Automation.AutomationProperties.SetItemStatus(toggle,expanded ? "Expanded" : "Collapsed");
             };
-            layout.Children.Add(toggle); layout.Children.Add(details);
-            reportLayout.Children.Add(ReportCard(layout));
+            toggle.Click+=delegate
+            {
+                if(!expandedReportSections.Remove(id)) expandedReportSections.Add(id);
+                update();
+            };
+            row.Children.Add(toggle);row.Children.Add(details);parent.Children.Add(row);
+            update();
+        }
+
+        private static void DiagnosticSection(Panel parent,string id,string title,string body,TextBox full)
+        {
+            TextBox details=full ?? PluginTheme.Report();
+            if(full==null){details.Text=body ?? "";details.MaxHeight=260;}
+            details.Margin=new Thickness(20,0,0,8);
+            DiagnosticDisclosure(parent,id,title,details,parent.Children.Count>0);
         }
 
         private static void ClearDiagnosticReport(string message)
@@ -494,17 +504,23 @@ namespace AppShelf.Network
             if(local.ProxySettings!=null) DiagnosticRow(connection,"PAC-скрипт",
                 String.IsNullOrWhiteSpace(local.ProxySettings.AutoConfigUrl)?"Не указан":"Указан",null);
             reportLayout.Children.Add(ReportCard(connection));
-            ReportHeading("Технические подробности");
-            DiagnosticSection("interfaces","Сетевые интерфейсы",local.Interfaces,null);
-            DiagnosticSection("dns","DNS-серверы",local.Dns,null);
-            DiagnosticSection("proxy","Прокси",local.Proxy+"\nWinHTTP, PAC и браузерные расширения могут использовать другие настройки прокси.",null);
-            DiagnosticSection("routes","Маршруты IPv4",local.Route+"\n"+(local.Routes??"Таблица выбранных VPN-адаптеров не проверялась."),null);
-            if(settings.VpnEnabled) DiagnosticSection("vpn","VPN / TUN",local.Vpn,null);
+            StackPanel technical=new StackPanel();
+            StackPanel sections=new StackPanel {Margin=new Thickness(20,0,0,0)};
+            DiagnosticSection(sections,"interfaces","Сетевые интерфейсы",local.Interfaces,null);
+            DiagnosticSection(sections,"dns","DNS-серверы",local.Dns,null);
+            DiagnosticSection(sections,"proxy","Прокси",local.Proxy+"\nWinHTTP, PAC и браузерные расширения могут использовать другие настройки прокси.",null);
+            DiagnosticSection(sections,"routes","Маршруты IPv4",local.Route+"\n"+(local.Routes??"Таблица выбранных VPN-адаптеров не проверялась."),null);
+            if(settings.VpnEnabled) DiagnosticSection(sections,"vpn","VPN / TUN",local.Vpn,null);
             string exit=settings.ShowExitCountry?ExitReport():"";
-            if(settings.ShowExitCountry) DiagnosticSection("country","Определение страны выхода",exit,null);
+            if(settings.ShowExitCountry) DiagnosticSection(sections,"country","Определение страны выхода",exit,null);
             reportBox.Text=snapshot.ChecksReport+Environment.NewLine+Environment.NewLine+local.ToReport()+
                 (String.IsNullOrEmpty(exit)?"":Environment.NewLine+Environment.NewLine+exit);
-            DiagnosticSection("full","Полный текст отчёта",null,reportBox);
+            DiagnosticSection(sections,"full","Полный текст отчёта",null,reportBox);
+            DiagnosticDisclosure(technical,"technical","Технические подробности",sections,false);
+            reportLayout.Children.Add(new Border {Child=technical,Background=PluginTheme.Background,
+                BorderBrush=PluginTheme.BorderColor,BorderThickness=new Thickness(1),
+                CornerRadius=new CornerRadius(9),Padding=new Thickness(12,2,12,2),
+                Margin=new Thickness(0,8,0,8)});
             copyReportButton.IsEnabled=true;
         }
 

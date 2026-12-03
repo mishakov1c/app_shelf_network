@@ -274,21 +274,34 @@ try {
     Write-Host 'PASS: both real EXE windows provide small/large native icons and are eligible for taskbar and Alt+Tab.'
     $editCondition = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::Edit)
     $clock.Restart()
-    $full = $null
+    $technical = $null
+    function Find-Diagnostic([string]$Id) {
+        $diagnostics.FindFirst([Windows.Automation.TreeScope]::Descendants,
+            (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::AutomationIdProperty,$Id)))
+    }
     do {
-        $full = $diagnostics.FindFirst([Windows.Automation.TreeScope]::Descendants,
-            (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty,'▸  Полный текст отчёта')))
-        if ($null -ne $full) { break }
+        $technical=Find-Diagnostic 'diagnostic-section-technical'
+        if ($null -ne $technical) { break }
         Start-Sleep -Milliseconds 100
     } while ($clock.ElapsedMilliseconds -lt 15000)
-    if ($null -eq $full) { throw 'Structured report did not finish.' }
-    $scroll = $diagnostics.FindFirst([Windows.Automation.TreeScope]::Descendants,
-        (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::AutomationIdProperty,'diagnostic-scroll')))
+    if ($null -eq $technical -or $technical.Current.ItemStatus -ne 'Collapsed') { throw 'Technical details must start collapsed.' }
+    $hidden=Find-Diagnostic 'diagnostic-section-full'
+    if ($null -ne $hidden -and -not $hidden.Current.IsOffscreen) { throw 'Technical children visible before opening group.' }
+    $scroll=Find-Diagnostic 'diagnostic-scroll'
     $transform = [Windows.Automation.TransformPattern]$diagnostics.GetCurrentPattern([Windows.Automation.TransformPattern]::Pattern)
     $transform.Resize(520,400)
     Start-Sleep -Milliseconds 200
     $scrollPattern = [Windows.Automation.ScrollPattern]$scroll.GetCurrentPattern([Windows.Automation.ScrollPattern]::Pattern)
     if (-not $scrollPattern.Current.VerticallyScrollable) { throw 'Diagnostic sections cannot scroll at minimum size.' }
+    $scrollPattern.SetScrollPercent(-1,100)
+    Start-Sleep -Milliseconds 200
+    ([Windows.Automation.InvokePattern]$technical.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern)).Invoke()
+    Start-Sleep -Milliseconds 200
+    if ($technical.Current.ItemStatus -ne 'Expanded') { throw 'Technical details did not expand.' }
+    $full=Find-Diagnostic 'diagnostic-section-full'
+    if ($null -eq $full -or $full.Current.ItemStatus -ne 'Collapsed') { throw 'Full report section not available or not collapsed.' }
+    $vpn=Find-Diagnostic 'diagnostic-section-vpn'
+    if ($VpnEnabled -ne ($null -ne $vpn)) { throw 'Optional VPN section mismatch.' }
     $scrollPattern.SetScrollPercent(-1,100)
     Start-Sleep -Milliseconds 200
     $rect=$full.Current.BoundingRectangle; $bounds=$scroll.Current.BoundingRectangle
@@ -313,7 +326,16 @@ try {
     ([Windows.Automation.InvokePattern]$copy.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern)).Invoke()
     Start-Sleep -Milliseconds 200
     if ((Get-Clipboard -Raw) -cne $value) { throw 'Copy report did not copy complete text.' }
-    Write-Host 'PASS: minimum viewport reaches full report and fixed copy action copies exact text.'
+    ([Windows.Automation.InvokePattern]$technical.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern)).Invoke()
+    Start-Sleep -Milliseconds 200
+    if ($technical.Current.ItemStatus -ne 'Collapsed') { throw 'Technical details did not collapse.' }
+    $hidden=Find-Diagnostic 'diagnostic-full-text'
+    if ($null -ne $hidden -and -not $hidden.Current.IsOffscreen) { throw 'Full report still visible after collapsing group.' }
+    ([Windows.Automation.InvokePattern]$copy.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern)).Invoke()
+    Start-Sleep -Milliseconds 200
+    if ((Get-Clipboard -Raw) -cne $value) { throw 'Collapsed details changed copied report.' }
+    [NetworkIconNative]::Window([IntPtr]$diagnostics.Current.NativeWindowHandle,$OutputDirectory,'diagnostics-technical-collapsed')
+    Write-Host 'PASS: technical group starts collapsed, nested sections reachable at minimum viewport, exact copy works even when hidden.'
     $transform.Resize(790,640)
     Start-Sleep -Milliseconds 200
     if ([string]::IsNullOrEmpty($value)) { throw 'Expanded full report not found.' }

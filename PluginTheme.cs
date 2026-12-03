@@ -68,6 +68,32 @@ namespace AppShelf {
             return template;
         }
 
+        internal static Button DisclosureButton()
+        {
+            Button button=new Button {Background=Brushes.Transparent,Foreground=Foreground,
+                BorderBrush=Brushes.Transparent,BorderThickness=new Thickness(1),
+                Padding=new Thickness(4,7,4,7),MinHeight=34,Margin=new Thickness(0),
+                HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Left,
+                Cursor=Cursors.Hand};
+            ControlTemplate template=new ControlTemplate(typeof(Button));
+            FrameworkElementFactory border=new FrameworkElementFactory(typeof(Border));
+            border.Name="DisclosureChrome";
+            border.SetValue(Border.CornerRadiusProperty,new CornerRadius(4));
+            border.SetBinding(Border.BackgroundProperty,new Binding("Background"){RelativeSource=RelativeSource.TemplatedParent});
+            border.SetBinding(Border.BorderBrushProperty,new Binding("BorderBrush"){RelativeSource=RelativeSource.TemplatedParent});
+            border.SetBinding(Border.BorderThicknessProperty,new Binding("BorderThickness"){RelativeSource=RelativeSource.TemplatedParent});
+            border.SetBinding(Border.PaddingProperty,new Binding("Padding"){RelativeSource=RelativeSource.TemplatedParent});
+            FrameworkElementFactory content=new FrameworkElementFactory(typeof(ContentPresenter));
+            content.SetValue(ContentPresenter.HorizontalAlignmentProperty,HorizontalAlignment.Left);
+            content.SetValue(ContentPresenter.VerticalAlignmentProperty,VerticalAlignment.Center);
+            border.AppendChild(content);template.VisualTree=border;
+            Trigger hover=new Trigger {Property=UIElement.IsMouseOverProperty,Value=true};
+            hover.Setters.Add(new Setter(Border.BackgroundProperty,Surface,"DisclosureChrome"));template.Triggers.Add(hover);
+            Trigger focus=new Trigger {Property=UIElement.IsKeyboardFocusedProperty,Value=true};
+            focus.Setters.Add(new Setter(Border.BorderBrushProperty,Accent,"DisclosureChrome"));template.Triggers.Add(focus);
+            button.Template=template;return button;
+        }
+
         private static Style ButtonStyle()
         {
             Style style = new Style(typeof(Button));
