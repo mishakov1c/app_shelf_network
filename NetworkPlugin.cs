@@ -308,9 +308,9 @@ namespace AppShelf.Network
             return value.Length <= limit ? value : value.Substring(0, limit - 1) + "…";
         }
 
-        private static PluginWidget Indicator(string id, string title, string result)
+        private static PluginWidget Indicator(string id, string title, string result, bool hideTitle = false)
         {
-            return new PluginWidget { Id = id, Title = Bound(title,100), Kind = "indicator",
+            return new PluginWidget { Id = id, Title = Bound(title,100), Kind = "indicator", HideIndicatorTitle = hideTitle,
                 Elements = new[] { new PluginWidgetElement { Type = "text", Label = Bound(result,240) },
                     new PluginWidgetElement { Type = "action", Label = "Подробнее", CommandId = "open" } } };
         }
@@ -321,10 +321,15 @@ namespace AppShelf.Network
             List<PluginWidget> widgets = new List<PluginWidget> {
                 Indicator("network1", NetworkChecks.Label(first,1), NetworkChecks.CompactResult(first,firstResult)),
                 Indicator("network2", NetworkChecks.Label(second,2), NetworkChecks.CompactResult(second,secondResult)),
-                Indicator("route", "Маршрут", NetworkChecks.CompactRoute(routeResult))
+                Indicator("route", "Маршрут", NetworkChecks.CompactRoute(routeResult),
+                    settings.ShowNetwork && !String.IsNullOrWhiteSpace(routeResult) &&
+                    routeResult.StartsWith("Маршрут: ", StringComparison.Ordinal) &&
+                    !String.IsNullOrWhiteSpace(NetworkChecks.CompactRoute(routeResult)) &&
+                    routeResult != "Маршрут: неизвестен")
             };
             if (settings.VpnEnabled && settings.ShowVpnIndicator) widgets.Add(Indicator("tun", "VPN / TUN", vpnResult));
-            if (settings.ShowExitCountry) widgets.Add(Indicator("exit-country", ExitText("Страна выхода", "Exit country"), ExitIndicator()));
+            if (settings.ShowExitCountry) widgets.Add(Indicator("exit-country", ExitText("Страна выхода", "Exit country"), ExitIndicator(),
+                exitLocation != null && !exitFailed && DateTime.Now - exitLastSuccess <= TimeSpan.FromSeconds(75)));
             return widgets.ToArray();
         }
 

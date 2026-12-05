@@ -183,7 +183,7 @@ namespace AppShelf.Network
                 ExitCalls[1].SetResult(ExitLocation.Parse("ip=203.0.113.8\nloc=NL\n"));
                 WaitFor(delegate { return Get("exitCancellation")==null; }, "Country success not finished");
                 var countryWidgets=(PluginWidget[])Call("Snapshot");
-                Assert(countryWidgets.Length==4 && countryWidgets[3].Id=="exit-country" && countryWidgets[3].Elements[0].Label.Contains("NL") && exitTimer.Interval.TotalSeconds==60,"Country indicator absent");
+                Assert(countryWidgets.Length==4 && countryWidgets[3].Id=="exit-country" && countryWidgets[3].HideIndicatorTitle && countryWidgets[3].Elements[0].Label.Contains("NL") && exitTimer.Interval.TotalSeconds==60,"Country indicator absent");
                 for(int failure=1;failure<=4;failure++)
                 {
                     Call("RefreshExitLocation");

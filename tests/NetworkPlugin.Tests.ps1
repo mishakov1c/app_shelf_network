@@ -125,9 +125,24 @@ try {
     $widgets = $plugin.GetMethod('Snapshot',$flags).Invoke($null,@())
     if (@($widgets).Count -ne 3 -or @($widgets | Where-Object {$_.Kind -ne 'indicator'}).Count -ne 0) { throw 'Indicator snapshot mismatch.' }
     foreach ($widget in $widgets) {
-        if ($widget.Elements[0].Label -ne 'Выключено' -or $widget.Elements[1].CommandId -ne 'open') { throw 'Disabled monitoring or indicator command mismatch.' }
+        if ($widget.Elements[0].Label -ne 'Выключено' -or $widget.Elements[1].CommandId -ne 'open' -or $widget.HideIndicatorTitle) { throw 'Disabled monitoring or indicator command mismatch.' }
     }
-    Write-Host 'PASS: three independent indicator descriptors; no network traffic'
+    $type.GetField('ShowNetwork').SetValue($loaded,$true)
+    foreach ($routeCase in @(
+        @{ Value = 'Маршрут: happ-default-tun'; Hide = $true },
+        @{ Value = 'Маршрут: интерфейс #7'; Hide = $true },
+        @{ Value = 'Маршрут: неизвестен'; Hide = $false },
+        @{ Value = 'Проверяем…'; Hide = $false },
+        @{ Value = 'Ошибка проверки'; Hide = $false },
+        @{ Value = 'Выключено'; Hide = $false }
+    )) {
+        $plugin.GetField('routeResult',$flags).SetValue($null,[string]$routeCase.Value)
+        $current = @($plugin.GetMethod('Snapshot',$flags).Invoke($null,@()))
+        $routeWidget = @($current | Where-Object {$_.Id -eq 'route'})[0]
+        if ($routeWidget.HideIndicatorTitle -ne $routeCase.Hide -or $routeWidget.Title -ne 'Маршрут') { throw "Route title hint mismatch: $($routeCase.Value)" }
+        if (@($current | Where-Object { $_.Id -in @('network1','network2') -and $_.HideIndicatorTitle }).Count -ne 0) { throw 'Endpoint title was hidden.' }
+    }
+    Write-Host 'PASS: three independent indicator descriptors and conditional route title; no network traffic'
 } finally {
     # Loaded assembly is locked by Windows; cleanup best-effort, confined to this unique directory.
     Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
