@@ -157,6 +157,18 @@ jobs:
         run: |
           powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File tests/NetworkRuntime.Tests.ps1 -HostSourceDirectory "$env:GITHUB_WORKSPACE/.test-stable-host"
           if ($LASTEXITCODE -ne 0) { throw 'Current stable host compatibility failed' }
+      - name: Check out AppShelf compact-title protocol candidate
+        uses: actions/checkout@v5
+        with:
+          repository: mishakov1c/app_shelf
+          ref: dc7eee951870ac7328f369a6717e1589df00427b
+          path: .test-compact-title-host
+          persist-credentials: false
+      - name: Test installed plugin against compact-title host
+        shell: powershell
+        run: |
+          powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File tests/NetworkRuntime.Tests.ps1 -HostSourceDirectory "$env:GITHUB_WORKSPACE/.test-compact-title-host"
+          if ($LASTEXITCODE -ne 0) { throw 'Compact-title host runtime compatibility failed' }
       - uses: actions/upload-artifact@v6
         with:
           name: NetworkPlugin-${{ github.sha }}
