@@ -6,7 +6,7 @@
       "tag_name": "v1.2.4",
       "body": "**Full Changelog**: https://github.com/mishakov1c/app_shelf_network/compare/v1.2.3...v1.2.4",
       "draft": false,
-      "prerelease": true,
+      "prerelease": false,
       "assets": [
         {
           "name": "NetworkPlugin-1.2.4.asplugin",
